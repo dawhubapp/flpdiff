@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `@dawhub/flp-parser` façade package under `packages/flp-parser/` —
+  re-exports the `flpdiff/parser` surface for standalone npm
+  discoverability. **Publisher note:** its `flpdiff` dependency is
+  `file:../..` for local dev (bun cannot resolve the workspace root
+  by name via `workspace:*`) and MUST be switched to a real semver
+  range (e.g. `^0.1.3`, once that version is on npm) before running
+  `bun publish` in `packages/flp-parser/`.
+
 ### Fixed
 
 - `0xE9` playlist clip-record size on FL 25.x is **80 bytes**, not

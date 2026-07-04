@@ -25,15 +25,15 @@ bun add @dawhub/flp-parser
 ```ts
 import { parseFLPFile, getTempo, serializeFLPProject } from "@dawhub/flp-parser";
 
-const bytes = new Uint8Array(await Bun.file("song.flp").arrayBuffer());
-const project = parseFLPFile(bytes);
+const buf = await Bun.file("song.flp").arrayBuffer();
+const project = parseFLPFile(buf);
 
 console.log(getTempo(project));                     // 140
-console.log(project.channels.map((c) => c.name));    // ["Kick", "Bass", ...]
-console.log(project.channels.length);                // channel count
+console.log(project.channels.map((c) => c.name));   // ["Kick", "Bass", ...]
+console.log(project.channels.length);               // channel count
 
 // no mutation — bit-exact round trip back to the original bytes
-const out = serializeFLPProject(project);
+const out = serializeFLPProject(project);           // Uint8Array
 ```
 
 ## What's in the model
