@@ -18,6 +18,7 @@
   ],
   "type": "module",
   "license": "MIT",
+  "workspaces": ["packages/*"],
   "author": {
     "name": "Roman Pronskiy",
     "email": "roman@pronskiy.com",
@@ -64,7 +65,8 @@
     "build:binary:win-x64": "bun build src/cli.ts --compile --target=bun-windows-x64 --outfile dist/flpdiff-windows-x64.exe"
   },
   "devDependencies": {
-    "@types/bun": "latest"
+    "@types/bun": "latest",
+    "@dawhub/flp-parser": "workspace:*"
   },
   "peerDependencies": {
     "typescript": "^5"
