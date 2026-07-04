@@ -8,8 +8,8 @@ Python, and without reverse-engineering the format yourself.
 - Full event model — every FLP event, decoded into typed structures
   (channels, mixer inserts, patterns, arrangements, plugin data).
 - Write-side serializer with a bit-exact `parse → serialize → parse`
-  round-trip, verified on 105/105 corpus FLPs, including real producer
-  projects — not just synthetic fixtures.
+  round-trip, verified on 104/104 corpus FLPs (19 public fixtures + 85
+  real producer projects) — not just synthetic fixtures.
 - Covers the FL Studio 12–25 event format, the same range `flpdiff`
   itself tracks in the wild.
 - Zero runtime dependencies beyond the flpdiff engine itself.
@@ -28,7 +28,7 @@ import { parseFLPFile, getTempo, serializeFLPProject } from "@dawhub/flp-parser"
 const buf = await Bun.file("song.flp").arrayBuffer();
 const project = parseFLPFile(buf);
 
-console.log(getTempo(project));                     // 140
+console.log(getTempo(project));                     // 140 (number | undefined if tempo event absent)
 console.log(project.channels.map((c) => c.name));   // ["Kick", "Bass", ...]
 console.log(project.channels.length);               // channel count
 

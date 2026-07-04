@@ -9,6 +9,9 @@
   "module": "index.ts",
   "types": "index.ts",
   "files": ["index.ts", "README.md", "LICENSE"],
+  "scripts": {
+    "prepublishOnly": "node -e \"const d=require('./package.json').dependencies.flpdiff; if(d.startsWith('file:')){console.error('ERROR: swap flpdiff dep file:../.. -> semver before publish (see CHANGELOG)');process.exit(1)}\""
+  },
   "dependencies": { "flpdiff": "file:../.." },
   "keywords": ["fl-studio", "flp", "parser", "serializer", "binary-parser", "daw", "typescript"],
   "homepage": "https://github.com/dawhubapp/flpdiff/tree/main/packages/flp-parser",

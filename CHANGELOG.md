@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.3] — 2026-07-04
+
 ### Added
 
 - `@dawhub/flp-parser` façade package under `packages/flp-parser/` —
@@ -15,7 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `file:../..` for local dev (bun cannot resolve the workspace root
   by name via `workspace:*`) and MUST be switched to a real semver
   range (e.g. `^0.1.3`, once that version is on npm) before running
-  `bun publish` in `packages/flp-parser/`.
+  `bun publish` in `packages/flp-parser/`. (Still pending as of this
+  release — see the publish checklist in
+  `docs/launch/2026-w1-parser.md`.)
 
 ### Fixed
 
@@ -111,7 +115,8 @@ personal corpus spanning FL 9 through 25:
 - **Rendered diff text vs reference**: MD5-identical output on 5 of 6
   real-world diff pairs; the 6th is the same VST-vendor edge case.
 
-[Unreleased]: https://github.com/dawhubapp/flpdiff/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/dawhubapp/flpdiff/compare/v0.1.3...HEAD
+[0.1.3]: https://github.com/dawhubapp/flpdiff/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/dawhubapp/flpdiff/releases/tag/v0.1.2
 [0.1.1]: https://github.com/dawhubapp/flpdiff/releases/tag/v0.1.1
 [0.1.0]: https://github.com/dawhubapp/flpdiff/releases/tag/v0.1.0
