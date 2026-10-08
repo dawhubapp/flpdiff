@@ -35,6 +35,7 @@ import { FLPParseError } from "./parser/errors.ts";
 import { serializeFLPProject } from "./parser/flp-write.ts";
 import { buildProjectSummary } from "./summary.ts";
 import { toFlpInfoJson } from "./presentation/flp-info.ts";
+import { resolveFlToken } from "./fl-paths.ts";
 import {
   buildArrangements,
   buildChannels,
@@ -97,29 +98,6 @@ type BridgeRequest = {
   kind: string;
   args?: Record<string, unknown>;
 };
-
-/**
- * Expand FL library-token path prefixes into absolute filesystem paths.
- *
- * The factory-preset + factory-sample manifests emit FL's
- * `%FLStudioFactoryData%/...` tokens (matching what FL itself writes
- * inside `.flp` event payloads). This helper expands those tokens so
- * the bridge can `readFileSync` the donor `.fst` without round-tripping
- * through FL.
- *
- * The substitution targets the macOS install location; non-macOS or
- * non-default installs need the env var override (Phase F9.5 future).
- */
-function resolveFlToken(p: string): string {
-  if (p.startsWith("%FLStudioFactoryData%")) {
-    const tail = p.slice("%FLStudioFactoryData%".length).replace(/^\/+/, "");
-    return resolve(
-      "/Applications/FL Studio 2025.app/Contents/Resources/FL",
-      tail,
-    );
-  }
-  return resolve(p);
-}
 
 type BridgeOk = {
   ok: true;
