@@ -1,8 +1,13 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 import type { FLPEvent } from "../src/parser/event.ts";
 import type { ProjectMetadata } from "../src/model/metadata.ts";
+import { trackIndexOf } from "../src/model/arrangement.ts";
+import { parseFLPFile } from "../src/parser/flp-project.ts";
 import { buildArrangements } from "../src/parser/project-builder.ts";
+import { toFlpInfoJson } from "../src/presentation/flp-info.ts";
 
 const OP_ARRANGEMENT_NEW = 0x63;
 const OP_PLAYLIST = 0xe9;
@@ -53,5 +58,32 @@ describe("buildArrangements on pre-FL-20 projects (no 0x63 arrangement events)",
     const arrs = buildArrangements(events, [], [{ id: 1 }], FL12);
     expect(arrs).toHaveLength(1);
     expect(arrs[0]?.clips).toEqual([]);
+  });
+});
+
+describe("track index of a clip", () => {
+  const tracks = (n: number) => Array.from({ length: n }, (_, index) => ({ index }));
+  const clip = (track_rvidx: number) => ({
+    position: 0, item_index: 1, length: 96, track_rvidx, group: 0, item_flags: 0, start_offset: -1, end_offset: -1,
+  });
+
+  test("FL 12.5 playlists have 199 tracks, so the reversed index counts from 198", () => {
+    expect(trackIndexOf({ id: 0, tracks: tracks(199), clips: [], timemarkers: [] }, clip(196))).toBe(2);
+  });
+
+  test("FL 12.9.1+ playlists have 500 tracks", () => {
+    expect(trackIndexOf({ id: 0, tracks: tracks(500), clips: [], timemarkers: [] }, clip(497))).toBe(2);
+  });
+
+  test("no track descriptors falls back to the 500-track layout", () => {
+    expect(trackIndexOf({ id: 0, tracks: [], clips: [], timemarkers: [] }, clip(497))).toBe(2);
+  });
+
+  test("describe JSON puts FL 12.5 clips on their tracks", () => {
+    const buf = readFileSync(join(import.meta.dir, "corpus/re_base/fl25/base_empty.flp"));
+    const project = parseFLPFile(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
+    project.arrangements = [{ id: 0, tracks: tracks(199), clips: [clip(196)], timemarkers: [] }];
+    const json = toFlpInfoJson(project);
+    expect(json.arrangements[0]?.tracks[2]?.items).toHaveLength(1);
   });
 });

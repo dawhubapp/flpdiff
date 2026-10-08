@@ -106,6 +106,20 @@ const TIME_SIGNATURE_BIT = 0x08000000;
  * Decode a `0x94` time-marker position uint32 into its kind + plain-ticks
  * position. The high bit `0x08000000` flags time-signature markers.
  */
+/** Track count of the FL 12.9.1+ playlist (FL 12.5 and older have 199). */
+const DEFAULT_TRACK_COUNT = 500;
+
+/**
+ * 0-based playlist track of `clip` (0 = top track). Clips store the track
+ * reversed against the last track index, which depends on the playlist
+ * size: 499 on FL 12.9.1+, 198 on older projects. The arrangement's own
+ * `0xEE` track descriptors give the size; without them assume 500 tracks.
+ */
+export function trackIndexOf(arrangement: Arrangement, clip: Clip): number {
+  const count = arrangement.tracks.length > 0 ? arrangement.tracks.length : DEFAULT_TRACK_COUNT;
+  return count - 1 - clip.track_rvidx;
+}
+
 export function decodeTimeMarkerPosition(raw: number): { kind: TimeMarkerKind; position: number } {
   if ((raw & TIME_SIGNATURE_BIT) !== 0) {
     return { kind: "signature", position: raw & ~TIME_SIGNATURE_BIT };

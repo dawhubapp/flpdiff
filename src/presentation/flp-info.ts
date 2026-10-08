@@ -18,7 +18,7 @@ import type { FLPProject } from "../parser/flp-project.ts";
 import type { Channel, RGBA, ChannelPlugin } from "../model/channel.ts";
 import type { MixerInsert, MixerSlot } from "../model/mixer-insert.ts";
 import type { Pattern, Note } from "../model/pattern.ts";
-import type { Arrangement, Clip, TimeMarker } from "../model/arrangement.ts";
+import { type Arrangement, type Clip, type TimeMarker, trackIndexOf } from "../model/arrangement.ts";
 
 // --- JSON shape types (mirroring Python's `flp-info` output) ---------- //
 
@@ -462,9 +462,6 @@ function toPlaylistItem(clip: Clip): PlaylistItemJson {
   };
 }
 
-/** Track-rvidx max for FL 12.9.1+. Matches PLAYLIST_MAX_TRACK_IDX in project-builder.ts. */
-const TRACK_RVIDX_MAX = 499;
-
 function toTrack(t: Arrangement["tracks"][number], items: PlaylistItemJson[]): TrackJson {
   return {
     _type: "Track",
@@ -491,12 +488,12 @@ function toTrack(t: Arrangement["tracks"][number], items: PlaylistItemJson[]): T
 function toArrangement(a: Arrangement): ArrangementJson {
   // Per-track clip redistribution. The reference adapter walks the
   // playlist blob and groups clips by the relation
-  // `track_idx = max_idx - track_rvidx` (max_idx = 499 on FL 12.9.1+).
+  // `track_idx = max_idx - track_rvidx` (max_idx = 499 on FL 12.9.1+, 198 before).
   // Our clips already live on the arrangement in stream order; bucket
   // them per track index, then hand each track its slice.
   const itemsByTrack = new Map<number, PlaylistItemJson[]>();
   for (const clip of a.clips) {
-    const trackIdx = TRACK_RVIDX_MAX - clip.track_rvidx;
+    const trackIdx = trackIndexOf(a, clip);
     const bucket = itemsByTrack.get(trackIdx) ?? [];
     bucket.push(toPlaylistItem(clip));
     itemsByTrack.set(trackIdx, bucket);

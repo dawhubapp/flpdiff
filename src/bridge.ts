@@ -92,6 +92,7 @@ import {
   type ClipMatch,
 } from "./mutations/index.ts";
 import type { Controller, Note } from "./model/pattern.ts";
+import { trackIndexOf } from "./model/arrangement.ts";
 import { planReorganize, reorganizeProject } from "./reorganize/index.ts";
 
 type BridgeRequest = {
@@ -1520,17 +1521,17 @@ function execute(req: BridgeRequest): BridgeResponse {
           };
         }
         const PATTERN_BASE = 20480;
-        const TRACK_MAX = 499;
+        const arr = arrs[arrIdx]!;
         return {
           ok: true,
           kind,
-          result: arrs[arrIdx]!.clips.map((c) => {
+          result: arr.clips.map((c) => {
             const isPattern = c.item_index > PATTERN_BASE;
             return {
               position_ticks: c.position,
               length_ticks: c.length,
               // Un-reverse track index so 0 = top track in FL's display.
-              track_index: TRACK_MAX - c.track_rvidx,
+              track_index: trackIndexOf(arr, c),
               kind: isPattern ? "pattern" : "channel",
               ref_id: isPattern ? c.item_index - PATTERN_BASE : c.item_index,
               group: c.group,
