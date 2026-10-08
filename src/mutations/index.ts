@@ -3319,6 +3319,7 @@ export function arrangeSong(
 
 import { extractPluginSlotScope, craftPluginFixture } from "../synth/craft-plugin-fixture.ts";
 import { extractPluginScopeFromFst, FstParseError } from "../synth/extract-fst.ts";
+import { isLegacyText } from "../parser/project-builder.ts";
 
 export type InstantiateScope =
   | { kind: "mixer_slot"; insert_index: number; slot_marker: number };
@@ -3412,7 +3413,7 @@ export function loadFactoryGeneratorPreset(
 ): { project: FLPProject; iid: number } {
   let extracted;
   try {
-    extracted = extractPluginScopeFromFst(donor);
+    extracted = extractPluginScopeFromFst(donor, { legacyText: isLegacyText(project.metadata) });
   } catch (err) {
     if (err instanceof FstParseError) {
       throw new MutationError("PLUGIN_INSTANTIATE_FAILED", `donor .fst: ${err.message}`);
@@ -3516,7 +3517,7 @@ export function loadFactoryEffectPreset(
 ): { project: FLPProject; fl_ipc_slot_index: number } {
   let extracted;
   try {
-    extracted = extractPluginScopeFromFst(donor);
+    extracted = extractPluginScopeFromFst(donor, { legacyText: isLegacyText(project.metadata) });
   } catch (err) {
     if (err instanceof FstParseError) {
       throw new MutationError("PLUGIN_INSTANTIATE_FAILED", `donor .fst: ${err.message}`);

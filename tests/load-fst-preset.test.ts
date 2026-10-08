@@ -16,6 +16,8 @@ import { join, resolve } from "node:path";
 import type { FLPEvent } from "../src/parser/event.ts";
 import type { FLPProject } from "../src/parser/flp-project.ts";
 import { parseFLPFile } from "../src/parser/flp-project.ts";
+import { factoryDataRoot } from "../src/fl-paths.ts";
+import { decodeUtf16LeBytes } from "../src/parser/primitives.ts";
 import {
   loadFactoryEffectPreset,
   loadFactoryGeneratorPreset,
@@ -239,7 +241,8 @@ describe("loadFactoryEffectPreset — synthetic donor", () => {
     // stream (minus the 0xC7 banner).
     const pluginNames = project.events
       .filter((e) => e.kind === "blob" && e.opcode === 0xc9 && e.payload.byteLength > 0)
-      .map((e) => new TextDecoder("latin1" as "utf-8").decode((e as { payload: Uint8Array }).payload).replace(/\0$/, ""));
+      // base_empty is FL 25 (UTF-16LE text): the old .fst's ASCII name must be re-encoded.
+      .map((e) => decodeUtf16LeBytes((e as { payload: Uint8Array }).payload));
     expect(pluginNames).toContain("Fruity Reeverb 2");
   });
 
@@ -276,7 +279,7 @@ describe("loadFactoryEffectPreset — synthetic donor", () => {
 // --------------------------------------------------------------------------- //
 
 const FL_PRESETS_ROOT =
-  "/Applications/FL Studio 2025.app/Contents/Resources/FL/Data/Patches/Plugin presets";
+  join(factoryDataRoot(), "Data/Patches/Plugin presets");
 const FL_AVAILABLE = existsSync(FL_PRESETS_ROOT);
 
 function readFst(path: string): FLPProject {
@@ -299,9 +302,7 @@ describe.if(FL_AVAILABLE)("loadFactoryGeneratorPreset — real factory presets",
     const scope = project.events.slice(openIdx + 1, openIdx + 30);
     const c9 = scope.find((e) => e.kind === "blob" && e.opcode === 0xc9);
     expect(c9).toBeDefined();
-    const name = new TextDecoder("latin1" as "utf-8")
-      .decode((c9 as { payload: Uint8Array }).payload)
-      .replace(/\0$/, "");
+    const name = decodeUtf16LeBytes((c9 as { payload: Uint8Array }).payload);
     expect(name).toBe("Fruity DX10");
   });
 });
@@ -319,11 +320,7 @@ describe.if(FL_AVAILABLE)("loadFactoryEffectPreset — real factory presets", ()
     expect(fl_ipc_slot_index).toBe(1);
     const pluginNames = project.events
       .filter((e) => e.kind === "blob" && e.opcode === 0xc9 && e.payload.byteLength > 0)
-      .map((e) =>
-        new TextDecoder("latin1" as "utf-8")
-          .decode((e as { payload: Uint8Array }).payload)
-          .replace(/\0$/, ""),
-      );
+      .map((e) => decodeUtf16LeBytes((e as { payload: Uint8Array }).payload));
     expect(pluginNames).toContain("Fruity Reeverb 2");
   });
 });

@@ -401,7 +401,7 @@ export function buildMetadata(events: readonly FLPEvent[]): ProjectMetadata {
  * needs to know which encoding to use. `legacyText` is true for
  * pre-FL-11.5.
  */
-function isLegacyText(meta: ProjectMetadata | undefined): boolean {
+export function isLegacyText(meta: ProjectMetadata | undefined): boolean {
   const v = meta?.version;
   if (!v) return false;
   return v.major < 11 || (v.major === 11 && v.minor < 5);

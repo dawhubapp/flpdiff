@@ -5,7 +5,7 @@
  *   1. Synthetic .fst built programmatically — exercises the
  *      container-kind check, banner stripping, and field extraction
  *      without depending on a local FL install.
- *   2. Real factory .fst files at `/Applications/FL Studio 2025.app/...`
+ *   2. Real factory .fst files under the newest installed FL Studio (fl-paths.ts)
  *      — gated on the install path existing; skipped on CI. Verifies
  *      shape against 5 representative plugins (DX10, FL Keys, Sytrus,
  *      Drumaxx, Fruity Reeverb 2).
@@ -16,6 +16,7 @@ import { join } from "node:path";
 import type { FLPEvent } from "../src/parser/event.ts";
 import type { FLPProject } from "../src/parser/flp-project.ts";
 import { parseFLPFile } from "../src/parser/flp-project.ts";
+import { factoryDataRoot } from "../src/fl-paths.ts";
 import {
   FST_CONTAINER_KIND,
   FstParseError,
@@ -152,7 +153,7 @@ describe("extractPluginScopeFromFst — field extraction", () => {
 // --------------------------------------------------------------------------- //
 
 const FL_PRESETS_ROOT =
-  "/Applications/FL Studio 2025.app/Contents/Resources/FL/Data/Patches/Plugin presets";
+  join(factoryDataRoot(), "Data/Patches/Plugin presets");
 const FL_PRESETS_AVAILABLE = existsSync(FL_PRESETS_ROOT);
 
 function readFlp(path: string): FLPProject {
@@ -197,4 +198,53 @@ describe.if(FL_PRESETS_AVAILABLE)("extractPluginScopeFromFst — real factory pr
       expect(opcodes.has(0xc7)).toBe(false);
     });
   }
+});
+
+// --------------------------------------------------------------------------- //
+// Legacy single-byte text in old .fst presets                                 //
+// --------------------------------------------------------------------------- //
+
+function asciiNul(s: string): Uint8Array {
+  return new Uint8Array([...s].map((c) => c.charCodeAt(0)).concat([0]));
+}
+
+describe("extractPluginScopeFromFst — legacy ASCII text events", () => {
+  // Factory presets saved by FL 2.x/3.x store 0xC9/0xCB as ASCII; FL 12+
+  // reads project text as UTF-16LE, so a verbatim splice turns "3x Osc"
+  // into "砳传捳" and FL reports the plugin as missing.
+  test("re-encodes ASCII 0xC9 as UTF-16LE in the splice scope", () => {
+    const proj = syntheticFstProject([blobEvent(0xc9, asciiNul("3x Osc"))]);
+    const { scope, pluginInternalName } = extractPluginScopeFromFst(proj);
+    expect(pluginInternalName).toBe("3x Osc");
+    const [ev] = scope;
+    if (!ev || ev.kind !== "blob") throw new Error("expected a blob event");
+    expect(Array.from(ev.payload)).toEqual(Array.from(utf16leNul("3x Osc")));
+  });
+
+  test("re-encodes ASCII 0xCB display name too", () => {
+    const proj = syntheticFstProject([
+      blobEvent(0xc9, asciiNul("Fruity DX10")),
+      blobEvent(0xcb, asciiNul("Sine Bass")),
+    ]);
+    const { scope } = extractPluginScopeFromFst(proj);
+    const cb = scope.find((e) => e.opcode === 0xcb);
+    if (!cb || cb.kind !== "blob") throw new Error("expected a 0xCB blob event");
+    expect(Array.from(cb.payload)).toEqual(Array.from(utf16leNul("Sine Bass")));
+  });
+
+  test("leaves UTF-16LE text and non-text events byte-identical", () => {
+    const name = utf16leNul("Fruity DX10");
+    const state = new Uint8Array([1, 0, 2, 0, 3, 0]);
+    const proj = syntheticFstProject([blobEvent(0xc9, name), blobEvent(0xd5, state)]);
+    const { scope } = extractPluginScopeFromFst(proj);
+    expect(scope[0]).toEqual(blobEvent(0xc9, name));
+    expect(scope[1]).toEqual(blobEvent(0xd5, state));
+  });
+
+  test("keeps ASCII text verbatim for legacy (pre-11.5) targets", () => {
+    const ascii = asciiNul("3x Osc");
+    const proj = syntheticFstProject([blobEvent(0xc9, ascii)]);
+    const { scope } = extractPluginScopeFromFst(proj, { legacyText: true });
+    expect(scope[0]).toEqual(blobEvent(0xc9, ascii));
+  });
 });

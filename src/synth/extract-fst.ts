@@ -63,6 +63,38 @@ function decodeName(payload: Uint8Array): string {
   return new TextDecoder("latin1" as "utf-8").decode(payload.subarray(0, end));
 }
 
+const TEXT_OPCODE_MIN = 0xc0;
+const TEXT_OPCODE_MAX = 0xcf;
+
+function encodeUtf16LeNul(text: string): Uint8Array {
+  const buf = new Uint8Array((text.length + 1) * 2);
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    buf[i * 2] = code & 0xff;
+    buf[i * 2 + 1] = (code >> 8) & 0xff;
+  }
+  return buf;
+}
+
+/**
+ * Old factory presets (saved by FL 2.x/3.x) store text events as single-byte
+ * ASCII/Latin-1. FL 12+ projects read text as UTF-16LE, so splicing those
+ * bytes verbatim turns "3x Osc" into "砳传捳" and FL reports the plugin as
+ * missing. Re-encode them; UTF-16LE text and non-text events pass through.
+ */
+function toProjectText(ev: FLPEvent): FLPEvent {
+  if (
+    ev.kind !== "blob" ||
+    ev.opcode < TEXT_OPCODE_MIN ||
+    ev.opcode > TEXT_OPCODE_MAX ||
+    ev.payload.byteLength === 0 ||
+    looksUtf16Le(ev.payload)
+  ) {
+    return ev;
+  }
+  return { ...ev, payload: encodeUtf16LeNul(decodeName(ev.payload)) };
+}
+
 export class FstParseError extends Error {
   constructor(message: string) {
     super(message);
@@ -95,7 +127,10 @@ export type ExtractedPluginScope = {
  * function doesn't distinguish them. Caller classifies via source
  * directory (`Plugin presets/Generators/` vs `Plugin presets/Effects/`).
  */
-export function extractPluginScopeFromFst(donor: FLPProject): ExtractedPluginScope {
+export function extractPluginScopeFromFst(
+  donor: FLPProject,
+  opts: { legacyText?: boolean } = {},
+): ExtractedPluginScope {
   if (donor.header.format !== FST_CONTAINER_KIND) {
     throw new FstParseError(
       `expected .fst container kind 0x${FST_CONTAINER_KIND.toString(16).padStart(4, "0")}, got 0x${donor.header.format
@@ -116,7 +151,8 @@ export function extractPluginScopeFromFst(donor: FLPProject): ExtractedPluginSco
     if (ev.kind === "blob" && ev.opcode === OP_DISPLAY_NAME && pluginDisplayName === undefined) {
       pluginDisplayName = decodeName(ev.payload);
     }
-    scope.push(ev);
+    // Text in the scope must match the target's encoding (UTF-16LE since FL 11.5).
+    scope.push(opts.legacyText ? ev : toProjectText(ev));
   }
 
   if (pluginInternalName === undefined) {
