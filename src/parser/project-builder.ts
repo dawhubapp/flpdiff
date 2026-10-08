@@ -1034,12 +1034,22 @@ export function buildArrangements(
     pendingMarker = undefined;
   };
 
+  // Pre-FL-20 projects have a single playlist and no 0x63 events; their
+  // playlist events go into an implicit arrangement 0, opened lazily.
+  const implicitArrangement = !events.some((ev) => ev.opcode === OP_ARRANGEMENT_NEW);
+  const isArrangementScoped = (opcode: number): boolean =>
+    opcode === OP_PLAYLIST || opcode === OP_TRACK_DATA || opcode === OP_TIMEMARKER_POSITION;
+
   for (const ev of events) {
     if (ev.opcode === OP_ARRANGEMENT_NEW && ev.kind === "u16") {
       flushMarker();
       current = { id: ev.value, tracks: [], clips: [], timemarkers: [] };
       arrangements.push(current);
       continue;
+    }
+    if (!current && implicitArrangement && isArrangementScoped(ev.opcode)) {
+      current = { id: 0, tracks: [], clips: [], timemarkers: [] };
+      arrangements.push(current);
     }
     if (!current) continue;
     if (ev.opcode === OP_ARRANGEMENT_NAME && ev.kind === "blob" && current.name === undefined) {
