@@ -49,7 +49,7 @@
     "./package.json": "./package.json"
   },
   "bin": {
-    "flpdiff": "src/cli.ts"
+    "flpdiff": "dist/bin.js"
   },
   "files": [
     "src/",

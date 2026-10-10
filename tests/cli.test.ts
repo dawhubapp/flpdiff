@@ -126,13 +126,12 @@ describe("CLI — info subcommand", () => {
 
   test("info canonical exits 0 + output starts with the header line", async () => {
     // Redirect stdout so we can assert on the content.
-    const origWrite = Bun.write;
+    const origWrite = process.stdout.write;
     const chunks: string[] = [];
-    // @ts-expect-error — test-only override
-    Bun.write = (target: unknown, content: string | Uint8Array) => {
-      if (target === Bun.stdout && typeof content === "string") chunks.push(content);
-      return content.length;
-    };
+    process.stdout.write = ((content: string | Uint8Array) => {
+      if (typeof content === "string") chunks.push(content);
+      return true;
+    }) as typeof process.stdout.write;
     try {
       const code = await run(["info", BASE, "--format", "canonical"]);
       expect(code).toBe(0);
@@ -140,7 +139,7 @@ describe("CLI — info subcommand", () => {
       expect(out.startsWith("# flpdiff canonical v1\n")).toBe(true);
       expect(out.endsWith("\n")).toBe(true);
     } finally {
-      Bun.write = origWrite;
+      process.stdout.write = origWrite;
     }
   });
 

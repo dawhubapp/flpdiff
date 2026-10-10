@@ -30,6 +30,7 @@ import {
 } from "./git.ts";
 import { bridgeMain } from "./bridge.ts";
 import { basename } from "node:path";
+import { readFile } from "node:fs/promises";
 import packageJson from "../package.json" with { type: "json" };
 
 const EXIT_IDENTICAL = 0;
@@ -38,6 +39,12 @@ const EXIT_ERROR = 2;
 
 export const ISSUE_URL = "https://github.com/dawhubapp/flpdiff/issues";
 const VERSION: string = packageJson.version;
+
+/** Read a file into an ArrayBuffer of exactly its bytes (Bun and Node). */
+async function readArrayBuffer(path: string): Promise<ArrayBuffer> {
+  const b = await readFile(path);
+  return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
+}
 
 const USAGE = `Usage:
   flpdiff [--verbose] [--color|--no-color] <A.flp> <B.flp>
@@ -66,7 +73,7 @@ const SUBCOMMANDS = new Set([
 
 export async function run(argv: readonly string[]): Promise<number> {
   if (argv.length === 0) {
-    Bun.write(Bun.stderr, USAGE);
+    process.stderr.write(USAGE);
     return EXIT_ERROR;
   }
 
@@ -118,15 +125,15 @@ async function runDiff(argv: readonly string[]): Promise<number> {
     }
   }
   if (args.length !== 2) {
-    Bun.write(Bun.stderr, USAGE);
+    process.stderr.write(USAGE);
     return EXIT_ERROR;
   }
   const [pathA, pathB] = args as [string, string];
 
   try {
     const [bufA, bufB] = await Promise.all([
-      Bun.file(pathA).arrayBuffer(),
-      Bun.file(pathB).arrayBuffer(),
+      readArrayBuffer(pathA),
+      readArrayBuffer(pathB),
     ]);
     const projA = parseFLPFile(bufA);
     const projB = parseFLPFile(bufB);
@@ -176,7 +183,7 @@ async function runInfo(argv: readonly string[]): Promise<number> {
   const [path] = args as [string];
 
   try {
-    const buf = await Bun.file(path).arrayBuffer();
+    const buf = await readArrayBuffer(path);
     const project = parseFLPFile(buf);
     if (format === "json") {
       // sort_keys=True for byte-stable output, matching Python's
@@ -186,7 +193,7 @@ async function runInfo(argv: readonly string[]): Promise<number> {
       // Use stdout.write to avoid double-newline — renderCanonical
       // already terminates with a trailing newline, and git's textconv
       // driver captures stdout verbatim.
-      Bun.write(Bun.stdout, renderCanonical(project));
+      process.stdout.write(renderCanonical(project));
     } else {
       console.log(renderInfo(project, path));
     }
@@ -242,7 +249,7 @@ function runGitSetup(argv: readonly string[]): number {
     }
     // Setup didn't verify — recap goes to stderr so exit-code-sensitive
     // callers don't mistake the text on stdout for success.
-    Bun.write(Bun.stderr, recap + "\n");
+    process.stderr.write(recap + "\n");
     return EXIT_ERROR;
   } catch (e) {
     return handleError(e);
@@ -257,7 +264,7 @@ function runGitVerify(argv: readonly string[]): number {
   const result = verifyGit();
   const report = renderVerifyReport(result);
   if (result.status === "error") {
-    Bun.write(Bun.stderr, report + "\n");
+    process.stderr.write(report + "\n");
     return EXIT_ERROR;
   }
   console.log(report);
@@ -287,13 +294,17 @@ export function handleError(e: unknown): number {
   return EXIT_ERROR;
 }
 
-// Entry-point guard. When imported for tests, do not auto-run.
-if (import.meta.main) {
+/**
+ * Run the CLI as a process: parse `argv`, set the exit code, report anything
+ * that escapes. Sets `process.exitCode` instead of calling `process.exit()`
+ * so piped stdout drains first (Node writes to pipes asynchronously on macOS).
+ */
+export async function main(argv: readonly string[]): Promise<void> {
   // Last-resort safety net: if anything escapes run()'s per-subcommand
   // try/catch (e.g. a sync throw before await, or an unhandled async
   // rejection from a code path that forgot to handle), we still want
-  // the user to see a friendly bug-report nudge instead of Bun's
-  // default stack-trace dump.
+  // the user to see a friendly bug-report nudge instead of a raw
+  // stack-trace dump.
   process.on("uncaughtException", (e) => {
     process.exit(handleError(e));
   });
@@ -301,9 +312,14 @@ if (import.meta.main) {
     process.exit(handleError(e));
   });
   try {
-    const code = await run(Bun.argv.slice(2));
-    process.exit(code);
+    process.exitCode = await run([...argv]);
   } catch (e) {
-    process.exit(handleError(e));
+    process.exitCode = handleError(e);
   }
+}
+
+// `bun src/cli.ts …` during development. Installed packages run src/bin.ts
+// (dist/bin.js under Node), which calls main() itself.
+if (import.meta.main) {
+  await main(process.argv.slice(2));
 }

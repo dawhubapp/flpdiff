@@ -8,6 +8,7 @@
  */
 
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
@@ -15,6 +16,11 @@ import { parseFLPFile } from "./parser/flp-project.ts";
 import { FLPParseError } from "./parser/errors.ts";
 import { compareProjects } from "./diff/comparator.ts";
 import { renderSummary } from "./diff/summary.ts";
+
+/** The exact bytes of a Buffer as an ArrayBuffer (Buffers may share a larger pool). */
+function toArrayBuffer(b: Buffer): ArrayBuffer {
+  return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
+}
 
 /** `diff=<name>` token used in .gitattributes + [diff "<name>"] in config. */
 export const DRIVER_NAME = "flp";
@@ -47,8 +53,8 @@ export async function gitDriverMain(argv: readonly string[]): Promise<number> {
 
   try {
     const [oldBuf, newBuf] = await Promise.all([
-      Bun.file(oldFile).arrayBuffer(),
-      Bun.file(newFile).arrayBuffer(),
+      readFile(oldFile).then(toArrayBuffer),
+      readFile(newFile).then(toArrayBuffer),
     ]);
     const oldProject = parseFLPFile(oldBuf);
     const newProject = parseFLPFile(newBuf);
