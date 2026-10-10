@@ -3624,7 +3624,13 @@ export function setChannelSamplePath(
 // setInsertVolume / setInsertPan — MixerParams records in the 0xE1 blob
 // --------------------------------------------------------------------------- //
 
-import { decodeMixerParams, insertChannelData, mixerRecordLayout } from "../model/mixer-insert.ts";
+import {
+  ROUTE_RECORD_KIND,
+  decodeMixerParams,
+  insertChannelData,
+  mixerRecordLayout,
+  routeRecord,
+} from "../model/mixer-insert.ts";
 
 const OP_MIXER_PARAMS_BLOB = 0xe1;
 const MIXER_PARAM_RECORD_SIZE = 12;
@@ -3744,7 +3750,21 @@ function routesOf(ev: FLPEvent | undefined): number[] {
  * beyond the inserts present, and anything that would create a feedback
  * loop — FL doesn't allow cyclic routing.
  */
-export function setInsertRoutes(project: FLPProject, index: number, to: readonly number[]): FLPProject {
+/** One output of an insert. `level`: 1.0 = 100% (FL's default), 0 = sidechain only, max 1.25. */
+export type InsertRoute = { to: number; level?: number };
+
+export function setInsertRoutes(
+  project: FLPProject,
+  index: number,
+  routes: readonly (number | InsertRoute)[],
+): FLPProject {
+  const wanted: InsertRoute[] = routes.map((r) => (typeof r === "number" ? { to: r } : r));
+  for (const r of wanted) {
+    if (r.level !== undefined && (!Number.isFinite(r.level) || r.level < 0 || r.level > 1.25)) {
+      throw new MutationError("INVALID_ARGS", `send level must be in [0, 1.25] (1 = 100%), got ${r.level}`);
+    }
+  }
+  const to = wanted.map((r) => r.to);
   const routeEvents = insertRouteEvents(project.events);
   const nInserts = routeEvents.length;
   if (!Number.isInteger(index) || index < 0 || index >= nInserts) {
@@ -3783,6 +3803,45 @@ export function setInsertRoutes(project: FLPProject, index: number, to: readonly
   for (const dst of seen) payload[dst] = 1;
   const events = [...project.events];
   events[at] = { kind: "blob", opcode: OP_INSERT_ROUTES, payload };
+  return writeRouteLevels({ ...project, events }, index, wanted);
+}
+
+/**
+ * Replace insert `src`'s route-level records with one per route whose
+ * level isn't FL's default (100%). FL ≥ 24.2 files get byte-5 0x20
+ * records (id = destination); older layouts use id 64 + destination.
+ */
+function writeRouteLevels(project: FLPProject, src: number, routes: readonly InsertRoute[]): FLPProject {
+  const levelled = routes.filter((r) => r.level !== undefined && Math.round(r.level * INSERT_VOLUME_UNITY) !== INSERT_VOLUME_UNITY);
+  const at = project.events.findIndex((e) => e.kind === "blob" && e.opcode === OP_MIXER_PARAMS_BLOB);
+  const ev = project.events[at];
+  if (at < 0 || ev === undefined || ev.kind !== "blob") {
+    if (levelled.length === 0) return project;
+    throw new MutationError("EVENT_NOT_FOUND", "project has no MixerParams (0xE1) event for send levels");
+  }
+  const records = decodeMixerParams(ev.payload);
+  const layout = mixerRecordLayout(records);
+  const modern = layout.base >= 0x7000;
+  const kept: Uint8Array[] = [];
+  let template: Uint8Array | undefined;
+  records.forEach((rec, k) => {
+    const bytes = ev.payload.slice(k * MIXER_PARAM_RECORD_SIZE, (k + 1) * MIXER_PARAM_RECORD_SIZE);
+    if (template === undefined && rec.id === MIXER_PARAM_VOLUME) template = bytes;
+    if (routeRecord(rec, layout)?.src !== src) kept.push(bytes);
+  });
+  for (const r of levelled) {
+    const rec = new Uint8Array(template ?? new Uint8Array(MIXER_PARAM_RECORD_SIZE));
+    const view = new DataView(rec.buffer);
+    rec[4] = modern ? r.to : 64 + r.to;
+    if (modern) rec[5] = ROUTE_RECORD_KIND;
+    view.setUint16(6, layout.base + (src << 6), true);
+    view.setInt32(8, Math.round(r.level! * INSERT_VOLUME_UNITY), true);
+    kept.push(rec);
+  }
+  const payload = new Uint8Array(kept.length * MIXER_PARAM_RECORD_SIZE);
+  kept.forEach((b, k) => payload.set(b, k * MIXER_PARAM_RECORD_SIZE));
+  const events = [...project.events];
+  events[at] = { kind: "blob", opcode: OP_MIXER_PARAMS_BLOB, payload };
   return { ...project, events };
 }
 

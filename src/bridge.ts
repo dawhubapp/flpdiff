@@ -658,18 +658,28 @@ function executeWrite(
       if (!Array.isArray(routes)) {
         throw new MutationError("INVALID_ARGS", "args.routes is required: [{to}] (0 = master)");
       }
-      const to = routes.map((r, i) => {
+      const parsed = routes.map((r, i) => {
         if (typeof r !== "object" || r === null || !Number.isInteger((r as { to?: unknown }).to)) {
           throw new MutationError("INVALID_ARGS", `args.routes[${i}].to is required (insert index)`);
         }
-        for (const key of ["level", "db", "sidechain"]) {
-          if (key in r) {
-            throw new MutationError("INVALID_ARGS", `args.routes[${i}].${key} is not supported yet (route on/off only)`);
-          }
+        const { to, level, db, sidechain } = r as { to: number; level?: unknown; db?: unknown; sidechain?: unknown };
+        const given = [level, db, sidechain].filter((x) => x !== undefined).length;
+        if (given > 1) {
+          throw new MutationError("INVALID_ARGS", `args.routes[${i}]: pass one of level, db, sidechain`);
         }
-        return (r as { to: number }).to;
+        if (sidechain !== undefined && sidechain !== true) {
+          throw new MutationError("INVALID_ARGS", `args.routes[${i}].sidechain must be true (sidechain-only route)`);
+        }
+        if (level !== undefined && typeof level !== "number") {
+          throw new MutationError("INVALID_ARGS", `args.routes[${i}].level must be a number (1 = 100%)`);
+        }
+        if (db !== undefined && typeof db !== "number") {
+          throw new MutationError("INVALID_ARGS", `args.routes[${i}].db must be a number`);
+        }
+        const lvl = sidechain === true ? 0 : db !== undefined ? insertVolumeFromDb(db as number) : (level as number | undefined);
+        return lvl === undefined ? { to } : { to, level: lvl };
       });
-      mutated = setInsertRoutes(project, index, to);
+      mutated = setInsertRoutes(project, index, parsed);
     } else if (kind === "set_time_signature") {
       const num = Number(args["numerator"]);
       const denom = Number(args["denominator"]);

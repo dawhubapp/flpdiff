@@ -136,3 +136,44 @@ describe("insert volume in dB (measured FL 26 curve)", () => {
     expect(() => insertVolumeFromDb(-60)).toThrow(/measured range/);
   });
 });
+
+const SH1 =
+  "/Applications/FL Studio 2026.app/Contents/Resources/FL/Data/Demo projects/Demo songs/Electroconductor - Inner Days - SH-1 Rework (feat. Maja Mannila).flp";
+
+describe("send levels", () => {
+  test("a send at a level writes a route record; default level writes none", () => {
+    const out = reparse(setInsertRoutes(base(), 3, [{ to: 0 }, { to: 12, level: 0.25 }]));
+    expect(out.inserts[3]?.routes).toEqual([0, 12]);
+    expect(out.inserts[3]?.sendLevels).toEqual({ 12: 3200 });
+  });
+
+  test("setting a send back to 100% removes its record", () => {
+    const quiet = reparse(setInsertRoutes(base(), 3, [{ to: 0 }, { to: 12, level: 0.5 }]));
+    const back = reparse(setInsertRoutes(quiet, 3, [{ to: 0 }, { to: 12 }]));
+    expect(back.inserts[3]?.sendLevels ?? {}).toEqual({});
+  });
+
+  test("level 0 is FL's 'sidechain to this track only'", () => {
+    const out = reparse(setInsertRoutes(base(), 2, [{ to: 0 }, { to: 5, level: 0 }]));
+    expect(out.inserts[2]?.sendLevels).toEqual({ 5: 0 });
+  });
+
+  test.skipIf(!existsSync(MIC_CHECK))("FL 25: replaces only this insert's records", () => {
+    const before = load(MIC_CHECK);
+    const out = reparse(setInsertRoutes(before, 31, [{ to: 45, level: 0.5 }]));
+    expect(out.inserts[31]?.routes).toEqual([45]);
+    expect(out.inserts[31]?.sendLevels).toEqual({ 45: 6400 });
+    expect(out.inserts[32]?.sendLevels).toEqual(before.inserts[32]?.sendLevels);
+  });
+
+  test.skipIf(!existsSync(SH1))("FL 24.1 files get records in their own layout", () => {
+    const out = reparse(setInsertRoutes(load(SH1), 9, [{ to: 1, level: 0.5 }, { to: 2 }]));
+    expect(out.inserts[9]?.sendLevels).toEqual({ 1: 6400 });
+    expect(out.inserts[1]?.sendLevels?.[4]).toBe(0); // the SC insert's sidechain feeds stay
+  });
+
+  test("rejects send levels outside FL's range", () => {
+    expect(() => setInsertRoutes(base(), 3, [{ to: 0, level: 1.5 }])).toThrow(MutationError);
+    expect(() => setInsertRoutes(base(), 3, [{ to: 0, level: -0.1 }])).toThrow(MutationError);
+  });
+});
