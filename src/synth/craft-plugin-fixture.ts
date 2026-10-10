@@ -167,8 +167,28 @@ export function craftPluginFixture(
       `target insert ${targetInsert} slot marker ${targetSlotMarker} not found in baseline`,
     );
   }
-  events.splice(insertedAt, 0, ...scope);
+  events.splice(insertedAt, 0, ...withSlotLocation(scope, targetInsert, targetSlotMarker + 1));
   return { ...baseline, events };
+}
+
+/** Plugin runtime blob; starts with the u32 insert and u32 slot FL places the plugin at. */
+const OP_PLUGIN_RUNTIME = 0xd4;
+
+/**
+ * Point the scope's `0xD4` runtime blob at (insert, slot). FL 26 places a
+ * mixer plugin by these two fields, not by event position — a preset saved
+ * on the master's first slot otherwise lands there (verified by FL re-save,
+ * 2026-10-10).
+ */
+function withSlotLocation(scope: FLPEvent[], insert: number, slot: number): FLPEvent[] {
+  return scope.map((ev) => {
+    if (ev.kind !== "blob" || ev.opcode !== OP_PLUGIN_RUNTIME || ev.payload.byteLength < 8) return ev;
+    const payload = new Uint8Array(ev.payload);
+    const view = new DataView(payload.buffer);
+    view.setUint32(0, insert, true);
+    view.setUint32(4, slot, true);
+    return { kind: "blob", opcode: OP_PLUGIN_RUNTIME, payload };
+  });
 }
 
 /**

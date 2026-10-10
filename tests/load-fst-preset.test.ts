@@ -246,6 +246,18 @@ describe("loadFactoryEffectPreset — synthetic donor", () => {
     expect(pluginNames).toContain("Fruity Reeverb 2");
   });
 
+  test("rewrites the plugin's 0xD4 location so FL places it on the target insert", () => {
+    // FL 26 places a mixer plugin by the insert/slot u32s at the start of its
+    // 0xD4 blob, not by event position: a preset saved on the master slot 0
+    // landed on the master (re-save check, 2026-10-10).
+    const donor = syntheticGeneratorDonor("Fruity Reeverb 2");
+    const { project } = loadFactoryEffectPreset(readBaseEmpty(), donor, { insert_index: 2, slot_marker: 0 });
+    const d4 = project.events.find(
+      (e) => e.kind === "blob" && e.opcode === 0xd4 && e.payload.byteLength === 52 && e.payload.every((b, i) => i >= 8 || b === [2, 0, 0, 0, 1, 0, 0, 0][i]),
+    );
+    expect(d4).toBeDefined();
+  });
+
   test("rejects nonexistent (insert, slot_marker) target", () => {
     const base = readBaseEmpty();
     const donor = syntheticGeneratorDonor("Fruity Reeverb 2");
