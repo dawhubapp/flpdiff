@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { MutationError, setInsertPan, setInsertVolume } from "../src/mutations/index.ts";
+import { MutationError, setInsertPan, setInsertRoutes, setInsertVolume } from "../src/mutations/index.ts";
 import type { FLPProject } from "../src/parser/flp-project.ts";
 import { parseFLPFile } from "../src/parser/flp-project.ts";
 import { serializeFLPProject } from "../src/parser/flp-write.ts";
@@ -74,3 +74,33 @@ describe("insert volume/pan writers", () => {
     expect(() => setInsertVolume(base(), 40, 0.5)).toThrow(/no mixer insert/);
   });
 });
+
+describe("insert routes writer", () => {
+  test("routes an insert to a bus instead of the master", () => {
+    const out = reparse(setInsertRoutes(base(), 2, [10]));
+    expect(out.inserts[2]?.routes).toEqual([10]);
+    expect(out.inserts[3]?.routes).toEqual([0]);
+  });
+
+  test("the route array is trimmed after the highest destination, like FL writes it", () => {
+    const routed = setInsertRoutes(base(), 2, [10]);
+    const arrays = routed.events.filter((e) => e.kind === "blob" && e.opcode === 0xeb);
+    expect(arrays[2]?.kind === "blob" && arrays[2].payload.byteLength).toBe(11);
+  });
+
+  test("an insert can feed the master and a send at once", () => {
+    expect(reparse(setInsertRoutes(base(), 4, [12, 0])).inserts[4]?.routes).toEqual([0, 12]);
+  });
+
+  test("refuses master outputs, self-routes, duplicates, cycles and missing inserts", () => {
+    const b = base();
+    expect(() => setInsertRoutes(b, 0, [1])).toThrow(MutationError); // master has no outputs
+    expect(() => setInsertRoutes(b, 2, [2])).toThrow(MutationError); // self
+    expect(() => setInsertRoutes(b, 2, [3, 3])).toThrow(MutationError); // duplicate
+    const chained = reparse(setInsertRoutes(b, 2, [3]));
+    expect(() => setInsertRoutes(chained, 3, [2])).toThrow(/cycle/); // 2 → 3 → 2
+    expect(() => setInsertRoutes(b, 2, [40])).toThrow(MutationError); // beyond the 18 inserts
+    expect(() => setInsertRoutes(b, 40, [0])).toThrow(/no mixer insert/);
+  });
+});
+

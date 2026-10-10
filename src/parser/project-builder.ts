@@ -121,8 +121,9 @@ const OP_INSERT_FLAGS = 0xec;
  */
 const OP_INSERT_ROUTING = 0xe7;
 /**
- * Per-insert route array: one byte per mixer position (127 on FL 20+),
- * non-zero ⇔ this insert sends to that insert (0 = master). Sits near
+ * Per-insert route array: one byte per mixer position, trimmed after the
+ * highest destination (FL writes 1 byte for "master only"); non-zero ⇔
+ * this insert sends to that insert (0 = master). Sits near
  * the end of the insert block, before `0x93`. PyFLP's `0xDB` moved here
  * with FL's DATA+16 relocation.
  */

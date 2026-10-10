@@ -268,7 +268,7 @@ export type MixerInsert = {
   slots: MixerSlot[];
   /**
    * Destination inserts (0 = master), ascending, from the insert's
-   * 127-byte route array (`0xEB` on FL 20+). `undefined` when the file
+   * route array (`0xEB` on FL 20+, trimmed after the highest destination). `undefined` when the file
    * carries no route array for this insert.
    */
   routes?: number[];

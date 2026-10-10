@@ -48,6 +48,7 @@ import {
   setInsertName,
   setInsertVolume,
   setInsertPan,
+  setInsertRoutes,
   setTimeSignature,
   setChannelColor,
   setInsertColor,
@@ -142,6 +143,7 @@ const WRITE_KINDS = new Set([
   // Epic 12 / F12.1 — mixer insert faders
   "set_insert_volume",
   "set_insert_pan",
+  "set_insert_routes",
   "set_time_signature",
   "set_channel_color",
   "set_insert_color",
@@ -639,6 +641,27 @@ function executeWrite(
         kind === "set_insert_volume"
           ? setInsertVolume(project, index, value)
           : setInsertPan(project, index, value);
+    } else if (kind === "set_insert_routes") {
+      const index = Number(args["index"]);
+      const routes = args["routes"];
+      if (!Number.isInteger(index)) {
+        throw new MutationError("INVALID_ARGS", "args.index is required (non-negative integer)");
+      }
+      if (!Array.isArray(routes)) {
+        throw new MutationError("INVALID_ARGS", "args.routes is required: [{to}] (0 = master)");
+      }
+      const to = routes.map((r, i) => {
+        if (typeof r !== "object" || r === null || !Number.isInteger((r as { to?: unknown }).to)) {
+          throw new MutationError("INVALID_ARGS", `args.routes[${i}].to is required (insert index)`);
+        }
+        for (const key of ["level", "db", "sidechain"]) {
+          if (key in r) {
+            throw new MutationError("INVALID_ARGS", `args.routes[${i}].${key} is not supported yet (route on/off only)`);
+          }
+        }
+        return (r as { to: number }).to;
+      });
+      mutated = setInsertRoutes(project, index, to);
     } else if (kind === "set_time_signature") {
       const num = Number(args["numerator"]);
       const denom = Number(args["denominator"]);

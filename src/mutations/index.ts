@@ -3710,3 +3710,78 @@ export function setInsertPan(project: FLPProject, index: number, value: number):
   }
   return upsertMixerParam(project, index, MIXER_PARAM_PAN, Math.round(value * INSERT_PAN_FULL));
 }
+
+// --------------------------------------------------------------------------- //
+// setInsertRoutes — the per-insert 0xEB route array
+// --------------------------------------------------------------------------- //
+
+const OP_INSERT_ROUTES = 0xeb;
+
+/** Event index of each insert's 0xEB route array (-1 when absent), in insert order. */
+function insertRouteEvents(events: readonly FLPEvent[]): number[] {
+  const out: number[] = [];
+  let current = -1;
+  for (let i = 0; i < events.length; i++) {
+    const ev = events[i]!;
+    if (ev.kind === "blob" && ev.opcode === OP_INSERT_ROUTES) current = i;
+    if (ev.kind === "u32" && ev.opcode === OP_INSERT_END) {
+      out.push(current);
+      current = -1;
+    }
+  }
+  return out;
+}
+
+function routesOf(ev: FLPEvent | undefined): number[] {
+  if (!ev || ev.kind !== "blob") return [];
+  return [...ev.payload].flatMap((b, k) => (b !== 0 ? [k] : []));
+}
+
+/**
+ * Replace insert `index`'s outputs with `to` (0 = master). An insert can
+ * feed several destinations (e.g. the master plus a reverb bus). Refuses
+ * the master (it has no outputs), self-routes, duplicates, destinations
+ * beyond the inserts present, and anything that would create a feedback
+ * loop — FL doesn't allow cyclic routing.
+ */
+export function setInsertRoutes(project: FLPProject, index: number, to: readonly number[]): FLPProject {
+  const routeEvents = insertRouteEvents(project.events);
+  const nInserts = routeEvents.length;
+  if (!Number.isInteger(index) || index < 0 || index >= nInserts) {
+    throw new MutationError("EVENT_NOT_FOUND", `no mixer insert with index=${index} (project has ${nInserts})`);
+  }
+  if (index === 0) throw new MutationError("INVALID_ARGS", "the master (insert 0) has no outputs to route");
+  const at = routeEvents[index]!;
+  const ev = at >= 0 ? project.events[at] : undefined;
+  if (!ev || ev.kind !== "blob") {
+    throw new MutationError("EVENT_NOT_FOUND", `insert ${index} has no route array (0xEB)`);
+  }
+  const seen = new Set<number>();
+  for (const dst of to) {
+    if (!Number.isInteger(dst) || dst < 0 || dst >= nInserts) {
+      throw new MutationError("INVALID_ARGS", `route destination ${dst} is not an insert (0..${nInserts - 1})`);
+    }
+    if (dst === index) throw new MutationError("INVALID_ARGS", `insert ${index} can't route to itself`);
+    if (seen.has(dst)) throw new MutationError("INVALID_ARGS", `duplicate route destination ${dst}`);
+    seen.add(dst);
+  }
+  // Feedback check: with this insert's outputs replaced, can any destination reach `index`?
+  const outputs = routeEvents.map((e, k) => (k === index ? [...seen] : routesOf(e >= 0 ? project.events[e] : undefined)));
+  const stack = [...seen];
+  const visited = new Set<number>();
+  while (stack.length > 0) {
+    const node = stack.pop()!;
+    if (node === index) {
+      throw new MutationError("INVALID_ARGS", `routing insert ${index} to [${[...seen].join(", ")}] would create a cycle`);
+    }
+    if (visited.has(node)) continue;
+    visited.add(node);
+    for (const next of outputs[node] ?? []) stack.push(next);
+  }
+  // FL trims trailing zeros: the array runs to the highest destination.
+  const payload = new Uint8Array(Math.max(1, ...[...seen].map((d) => d + 1)));
+  for (const dst of seen) payload[dst] = 1;
+  const events = [...project.events];
+  events[at] = { kind: "blob", opcode: OP_INSERT_ROUTES, payload };
+  return { ...project, events };
+}
