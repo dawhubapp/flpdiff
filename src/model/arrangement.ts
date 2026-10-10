@@ -46,16 +46,33 @@ export type Clip = {
  *
  * Returns an empty array for malformed payloads.
  */
+/** Every clip record carries this pattern base at bytes 4-5. */
+const CLIP_PATTERN_BASE = 0x5000;
+
+function recordsValid(payload: Uint8Array, size: number): boolean {
+  if (payload.byteLength === 0 || payload.byteLength % size !== 0) return false;
+  const view = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
+  for (let p = 0; p + size <= payload.byteLength; p += size) {
+    if (view.getUint16(p + 4, true) !== CLIP_PATTERN_BASE) return false;
+  }
+  return true;
+}
+
 export function decodeClips(payload: Uint8Array, preferredRecordSize?: number): Clip[] {
-  let recordSize = 0;
-  if (preferredRecordSize !== undefined && payload.byteLength % preferredRecordSize === 0) {
-    recordSize = preferredRecordSize;
-  } else if (payload.byteLength % 80 === 0) {
-    recordSize = 80;
-  } else if (payload.byteLength % 60 === 0) {
-    recordSize = 60;
-  } else if (payload.byteLength % 32 === 0) {
-    recordSize = 32;
+  // The record contents decide: FL 20.99 saves FL 21-format 60-byte records,
+  // and payload lengths often divide by more than one size.
+  const candidates = [preferredRecordSize, 80, 60, 32].filter((s): s is number => s !== undefined);
+  let recordSize = candidates.find((s) => recordsValid(payload, s)) ?? 0;
+  if (recordSize === 0) {
+    if (preferredRecordSize !== undefined && payload.byteLength % preferredRecordSize === 0) {
+      recordSize = preferredRecordSize;
+    } else if (payload.byteLength % 80 === 0) {
+      recordSize = 80;
+    } else if (payload.byteLength % 60 === 0) {
+      recordSize = 60;
+    } else if (payload.byteLength % 32 === 0) {
+      recordSize = 32;
+    }
   }
   if (recordSize === 0 || payload.byteLength === 0) return [];
   const out: Clip[] = [];

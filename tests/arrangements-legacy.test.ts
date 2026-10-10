@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import type { FLPEvent } from "../src/parser/event.ts";
 import type { ProjectMetadata } from "../src/model/metadata.ts";
-import { trackIndexOf } from "../src/model/arrangement.ts";
+import { decodeClips, trackIndexOf } from "../src/model/arrangement.ts";
 import { parseFLPFile } from "../src/parser/flp-project.ts";
 import { buildArrangements } from "../src/parser/project-builder.ts";
 import { toFlpInfoJson } from "../src/presentation/flp-info.ts";
@@ -85,5 +85,30 @@ describe("track index of a clip", () => {
     project.arrangements = [{ id: 0, tracks: tracks(199), clips: [clip(196)], timemarkers: [] }];
     const json = toFlpInfoJson(project);
     expect(json.arrangements[0]?.tracks[2]?.items).toHaveLength(1);
+  });
+});
+
+describe("clip record size", () => {
+  // Eight 60-byte FL 21-format records = 480 bytes, which also divides by 32.
+  const sixty = (n: number) => {
+    const buf = new Uint8Array(60 * n);
+    const v = new DataView(buf.buffer);
+    for (let i = 0; i < n; i++) {
+      v.setUint32(i * 60, i * 384, true);
+      v.setUint16(i * 60 + 4, PATTERN_BASE, true);
+      v.setUint16(i * 60 + 6, PATTERN_BASE + 1, true);
+      v.setUint32(i * 60 + 8, 384, true);
+      v.setUint16(i * 60 + 12, 499, true);
+    }
+    return buf;
+  };
+
+  test("decodes at the size whose pattern base checks out, not the version guess", () => {
+    const clips = decodeClips(sixty(8), 32); // FL 20.99: the version rule says 32
+    expect(clips.map((c) => c.position)).toEqual([0, 384, 768, 1152, 1536, 1920, 2304, 2688]);
+  });
+
+  test("keeps the preferred size when its records are valid", () => {
+    expect(decodeClips(clipRecord(384, 1, 1536), 32).map((c) => c.position)).toEqual([384]);
   });
 });
