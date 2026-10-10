@@ -126,27 +126,47 @@ export function decodeMixerParams(payload: Uint8Array): MixerParamRecord[] {
 
 /** MixerParams record id for an insert's volume fader. */
 const MP_INSERT_VOLUME_ID = 192;
-/** Layout FL 20/21 use when a file has no volume records to infer the base from. */
-const FL21_RECORD_BASE = 0x2000;
 
 /**
- * `channel_data` of the master insert's records. FL numbers insert k as
- * `base + (k << 6) + slot`; the base is 0x2000 on FL 20/21 and 0x7000 on
- * FL 25 (where inserts past 63 run into 0x8000+, so the old 7-bit mask
- * misattributes them). Every insert has a volume record, and the master's
- * is the smallest.
+ * Where an FL version puts each insert's MixerParams records (`channel_data`
+ * values, slot bits cleared). Inserts 1…N run from `base` in steps of 0x40;
+ * the master comes after them at `master`.
+ *
+ *   FL ≤ 24.1: base 0x2000, master 0x3F80 (127 positions)
+ *   FL ≥ 24.2: base 0x7000, master 0xED40 (inserts past 63 run into 0x8000+)
+ *
+ * Render-verified on FL 26: the 0x7000 record drives insert 1, and 0x3F80 in
+ * an FL 21 song drives the master.
  */
-export function mixerRecordBase(records: readonly MixerParamRecord[]): number {
-  let base = Number.POSITIVE_INFINITY;
+export type MixerRecordLayout = { base: number; master: number };
+
+/** Layout of a file without volume records (old FL): FL 21 numbering. */
+const FL21_LAYOUT: MixerRecordLayout = { base: 0x2000, master: 0x3f80 };
+
+/** Infer the layout from the insert-volume records: lowest = insert 1, highest = master. */
+export function mixerRecordLayout(records: readonly MixerParamRecord[]): MixerRecordLayout {
+  let lo = Number.POSITIVE_INFINITY;
+  let hi = Number.NEGATIVE_INFINITY;
   for (const r of records) {
-    if (r.id === MP_INSERT_VOLUME_ID && r.channelData < base) base = r.channelData;
+    if (r.id !== MP_INSERT_VOLUME_ID) continue;
+    const cd = r.channelData & ~0x3f;
+    if (cd < lo) lo = cd;
+    if (cd > hi) hi = cd;
   }
-  return Number.isFinite(base) ? base & ~0x3f : FL21_RECORD_BASE;
+  if (!Number.isFinite(lo) || lo === hi) return FL21_LAYOUT;
+  return { base: lo, master: hi };
 }
 
 /** Insert index a record addresses (0 = master). May be out of range for FL's latent inserts. */
-export function recordInsert(rec: MixerParamRecord, base: number): number {
-  return (rec.channelData - base) >> 6;
+export function recordInsert(rec: MixerParamRecord, layout: MixerRecordLayout): number {
+  const cd = rec.channelData & ~0x3f;
+  if (cd === layout.master) return 0;
+  return 1 + ((cd - layout.base) >> 6);
+}
+
+/** `channel_data` (slot 0) addressing insert `index` (0 = master). */
+export function insertChannelData(index: number, layout: MixerRecordLayout): number {
+  return index === 0 ? layout.master : layout.base + ((index - 1) << 6);
 }
 
 /** Slot index a record addresses (0..63). */

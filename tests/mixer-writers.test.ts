@@ -30,6 +30,12 @@ describe("insert volume/pan writers", () => {
     );
   });
 
+  test("index 0 writes the master's record", () => {
+    const out = reparse(setInsertVolume(base(), 0, 0.5));
+    expect(out.inserts[0]?.volume).toBe(6400);
+    expect(out.inserts[1]?.volume).toBe(12800);
+  });
+
   test("pan round-trips and other inserts keep theirs", () => {
     const out = reparse(setInsertPan(base(), 5, -1));
     expect(out.inserts[5]?.pan).toBe(-6400);
@@ -53,7 +59,7 @@ describe("insert volume/pan writers", () => {
     const v = new DataView(ev.payload.buffer, ev.payload.byteOffset, ev.payload.byteLength);
     const kept: number[] = [];
     for (let o = 0; o + 12 <= ev.payload.byteLength; o += 12) {
-      const isInsert3Volume = ev.payload[o + 4] === 192 && v.getUint16(o + 6, true) === 0x7000 + (3 << 6);
+      const isInsert3Volume = ev.payload[o + 4] === 192 && v.getUint16(o + 6, true) === 0x7000 + (2 << 6);
       if (!isInsert3Volume) kept.push(o);
     }
     const payload = new Uint8Array(kept.length * 12);

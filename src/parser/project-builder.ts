@@ -10,7 +10,7 @@ import {
   decodeInsertFlags,
   decodeInsertRouting,
   decodeMixerParams,
-  mixerRecordBase,
+  mixerRecordLayout,
   recordInsert,
   recordSlot,
 } from "../model/mixer-insert.ts";
@@ -881,13 +881,13 @@ export function buildMixerInserts(
   // Insert mapping: our `inserts` array order is 0 = master, then
   // visible inserts in the order their 0x93 events fired. FL's
   // channel_data counts the SAME enumeration from a per-version base
-  // (see `mixerRecordBase`); records whose insert falls outside
+  // (see `mixerRecordLayout`); records whose insert falls outside
   // `[0, inserts.length)` are silently dropped (they target insert
   // slots FL allocated but didn't surface via 0x93 — the sparse
   // tail we don't model).
-  const recordBase = mixerRecordBase(mixerParamsRecords);
+  const recordLayout = mixerRecordLayout(mixerParamsRecords);
   for (const rec of mixerParamsRecords) {
-    const ins = inserts[recordInsert(rec, recordBase)];
+    const ins = inserts[recordInsert(rec, recordLayout)];
     if (!ins) continue;
     const slotIdx = recordSlot(rec);
     if (rec.id === MP_INSERT_VOLUME) ins.volume = rec.msg;

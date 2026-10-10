@@ -3624,7 +3624,7 @@ export function setChannelSamplePath(
 // setInsertVolume / setInsertPan — MixerParams records in the 0xE1 blob
 // --------------------------------------------------------------------------- //
 
-import { decodeMixerParams, mixerRecordBase } from "../model/mixer-insert.ts";
+import { decodeMixerParams, insertChannelData, mixerRecordLayout } from "../model/mixer-insert.ts";
 
 const OP_MIXER_PARAMS_BLOB = 0xe1;
 const MIXER_PARAM_RECORD_SIZE = 12;
@@ -3663,7 +3663,7 @@ export function upsertMixerParam(
   if (at < 0 || ev === undefined || ev.kind !== "blob") {
     throw new MutationError("EVENT_NOT_FOUND", "project has no MixerParams (0xE1) event");
   }
-  const channelData = mixerRecordBase(decodeMixerParams(ev.payload)) + (insertIndex << 6);
+  const channelData = insertChannelData(insertIndex, mixerRecordLayout(decodeMixerParams(ev.payload)));
   let payload = new Uint8Array(ev.payload);
   let view = new DataView(payload.buffer);
   let found = -1;

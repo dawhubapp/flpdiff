@@ -279,12 +279,14 @@ describe("compareProjects — full orchestrator against real corpus pair", () =>
       return;
     }
     const r = compareProjects(a, b);
-    // Summary shape matches Python's:
-    //   "4 changes (2 channels, 1 mixer, 1 arrangements, 3 tracks)"
-    expect(r.summary.humanLabel).toBe("4 changes (2 channels, 1 mixer, 1 arrangements, 3 tracks)");
-    expect(r.summary.totalChanges).toBe(4);
+    // Python's summary was "4 changes (2 channels, 1 mixer, …)". Its FL 25
+    // MixerParams mapping is off (render-verified 2026-10-10: record 0x7000 is
+    // insert 1), so it folded insert 9's fader change into insert 8. TS reports
+    // the rename/colour on insert 8 and the fader on insert 9.
+    expect(r.summary.humanLabel).toBe("5 changes (2 channels, 2 mixer, 1 arrangements, 3 tracks)");
+    expect(r.summary.totalChanges).toBe(5);
     expect(r.summary.channelChanges).toBe(2);
-    expect(r.summary.mixerChanges).toBe(1);
+    expect(r.summary.mixerChanges).toBe(2);
     expect(r.summary.arrangementChanges).toBe(1);
     expect(r.summary.trackChanges).toBe(3);
   });
