@@ -1,0 +1,11 @@
+{
+  "fl_version": "26.1.7.5419",
+  "measured": "2026-10-10: one 909 kick on insert 1, song-mode render, hit RMS relative to insert volume 1.0",
+  "insert_volume_db": [
+    [1.0, 0.0],
+    [0.8, -4.72],
+    [0.5, -12.7],
+    [0.25, -21.71],
+    [0.1, -31.34]
+  ]
+}
