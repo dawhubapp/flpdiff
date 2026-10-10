@@ -107,8 +107,10 @@ export type MixerParamRecord = {
   insertIdx: number;
   slotIdx: number;
   msg: number;
-  /** Raw `channel_data` (u16). FL 20/21 count inserts from 0x2000, FL 25 from 0x7000. */
+  /** Raw `channel_data` (u16). FL ≤ 24.1 count inserts from 0x2000, FL ≥ 24.2 from 0x7000. */
   channelData: number;
+  /** Byte 5: 0x1F for insert/slot parameters, 0x20 for route levels (FL ≥ 24.2). */
+  kind: number;
 };
 
 export function decodeMixerParams(payload: Uint8Array): MixerParamRecord[] {
@@ -119,7 +121,7 @@ export function decodeMixerParams(payload: Uint8Array): MixerParamRecord[] {
     const id = view.getUint8(p + 4);
     const cd = view.getUint16(p + 6, true);
     const msg = view.getInt32(p + 8, true);
-    out.push({ id, insertIdx: (cd >> 6) & 0x7f, slotIdx: cd & 0x3f, msg, channelData: cd });
+    out.push({ id, insertIdx: (cd >> 6) & 0x7f, slotIdx: cd & 0x3f, msg, channelData: cd, kind: view.getUint8(p + 5) });
   }
   return out;
 }
@@ -167,6 +169,32 @@ export function recordInsert(rec: MixerParamRecord, layout: MixerRecordLayout): 
 /** `channel_data` (slot 0) addressing insert `index` (0 = master). */
 export function insertChannelData(index: number, layout: MixerRecordLayout): number {
   return index === 0 ? layout.master : layout.base + ((index - 1) << 6);
+}
+
+/** Byte-5 kind of FL ≥ 24.2 route-level records. */
+export const ROUTE_RECORD_KIND = 0x20;
+/** FL ≤ 24.1 route-level record ids: 64 + destination insert. */
+const LEGACY_ROUTE_ID_BASE = 64;
+const LEGACY_ROUTE_ID_END = 192;
+
+/**
+ * Source/destination of a route-level record, or `undefined` for other
+ * records. Route records count the source from the master (offset 0 =
+ * master), unlike insert parameters (see `recordInsert`).
+ *   FL ≥ 24.2: byte 5 = 0x20, id = destination.
+ *   FL ≤ 24.1: id = 64 + destination.
+ * Verified against FL 26's own re-save of an FL 24.1 project (2026-10-10).
+ */
+export function routeRecord(
+  rec: MixerParamRecord,
+  layout: MixerRecordLayout,
+): { src: number; dst: number } | undefined {
+  const src = ((rec.channelData & ~0x3f) - layout.base) >> 6;
+  if (rec.kind === ROUTE_RECORD_KIND) return { src, dst: rec.id };
+  if (rec.id >= LEGACY_ROUTE_ID_BASE && rec.id < LEGACY_ROUTE_ID_END) {
+    return { src, dst: rec.id - LEGACY_ROUTE_ID_BASE };
+  }
+  return undefined;
 }
 
 /** Slot index a record addresses (0..63). */
@@ -292,6 +320,12 @@ export type MixerInsert = {
    * carries no route array for this insert.
    */
   routes?: number[];
+  /**
+   * Raw send level per routed destination that has a level record
+   * (12800 = 100%, 0 = "sidechain to this track only"). Routes without a
+   * record are at 100%.
+   */
+  sendLevels?: Record<number, number>;
 };
 
 /**

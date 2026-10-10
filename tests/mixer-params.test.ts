@@ -65,7 +65,7 @@ describe("per-insert routes (0xEB)", () => {
 });
 
 describe("mixer record layout helpers", () => {
-  const rec = (channelData: number) => ({ id: 192, insertIdx: 0, slotIdx: 0, msg: 0, channelData });
+  const rec = (channelData: number) => ({ id: 192, insertIdx: 0, slotIdx: 0, msg: 0, channelData, kind: 0x1f });
 
   test("FL ≥ 24.2: lowest is insert 1, highest (0xED40) is the master", () => {
     const layout = mixerRecordLayout([rec(0x7000), rec(0x7040), rec(0x8000), rec(0xed40)]);
@@ -81,3 +81,39 @@ describe("mixer record layout helpers", () => {
   });
 });
 
+
+const SH1 = `${FL_DATA}/Demo projects/Demo songs/Electroconductor - Inner Days - SH-1 Rework (feat. Maja Mannila).flp`;
+
+describe("route (send) levels", () => {
+  // Ground truth: FL 26 re-saved SH-1 Rework (FL 24.1) on 2026-10-10 and wrote
+  // these route records (byte 5 = 0x20, id = destination, source = cd offset).
+  // Level 12800 = 100%; 0 = "sidechain to this track only".
+  const SH1_SENDS: Record<number, Record<number, number>> = {
+    1: { 4: 0, 5: 0, 6: 0, 7: 0, 8: 0, 14: 0, 15: 0, 16: 0, 17: 0, 20: 0 }, // "SC" sidechain feeds
+    9: { 1: 16000, 2: 12008, 8: 0 }, // Kick
+    10: { 13: 0 }, // Snare Bus
+  };
+
+  test.skipIf(!existsSync(SH1))("FL ≤ 24.1 route records (id 64 + destination) decode to FL 26's values", () => {
+    const p = load(SH1);
+    for (const [src, sends] of Object.entries(SH1_SENDS)) {
+      expect(p.inserts[Number(src)]?.sendLevels).toEqual(sends);
+    }
+    expect(p.inserts[2]?.sendLevels ?? {}).toEqual({});
+  });
+
+  test.skipIf(!existsSync(MIC_CHECK))("FL 25 route records (byte 5 = 0x20) decode per source insert", () => {
+    const p = load(MIC_CHECK);
+    expect(p.inserts[31]?.sendLevels).toEqual({ 45: 2059, 46: 9264 });
+    expect(p.inserts[18]?.sendLevels).toEqual({ 16: 0 });
+    const ins = toFlpInfoJson(p).mixer.inserts[31]!;
+    const send45 = ins.sends.find((s) => s.insert === 45);
+    expect(send45?.level).toBeCloseTo(2059 / 12800, 6);
+    expect(ins.sends.every((s) => ins.routes_to.includes(s.insert))).toBe(true);
+  });
+
+  test("routes without a record are at 100%", () => {
+    const ins = toFlpInfoJson(load(BASE_EMPTY)).mixer.inserts[1]!;
+    expect(ins.sends).toEqual([{ insert: 0, level: 1 }]);
+  });
+});

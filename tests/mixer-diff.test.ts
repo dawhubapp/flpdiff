@@ -37,6 +37,7 @@ function insert(overrides: Partial<InsertJson> = {}): InsertJson {
     stereo_separation: null,
     slots: [],
     routes_to: [],
+    sends: [],
     ...overrides,
   };
 }

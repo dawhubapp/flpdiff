@@ -120,6 +120,8 @@ type MixerInsertJson = {
   stereo_separation: number | null;
   slots: MixerSlotJson[];
   routes_to: number[];
+  /** One entry per route: level 1.0 = 100% (FL's default), 0 = sidechain only. */
+  sends: { insert: number; level: number }[];
 };
 
 type MixerJson = {
@@ -432,6 +434,7 @@ function toMixerInsert(ins: MixerInsert): MixerInsertJson {
         : Math.max(-1, Math.min(1, ins.stereoSeparation / 6400)),
     slots: ins.slots.map(toMixerSlot),
     routes_to: ins.routes ?? [],
+    sends: (ins.routes ?? []).map((to) => ({ insert: to, level: (ins.sendLevels?.[to] ?? 12800) / 12800 })),
   };
 }
 

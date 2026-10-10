@@ -233,6 +233,7 @@ function isInterestingInsert(ins: InsertJson): boolean {
     ins.enabled &&
     !ins.locked &&
     !hasNonDefaultRoutes(ins.routes_to) &&
+    !ins.sends.some((x) => x.level !== 1) &&
     !ins.slots.some((s) => s.plugin !== null)
   );
 }
@@ -250,6 +251,10 @@ function emitMixerInsert(lines: string[], ins: InsertJson): void {
   if (ins.locked) lines.push("locked: true");
   if (hasNonDefaultRoutes(ins.routes_to)) {
     lines.push(`routes_to: [${ins.routes_to.join(", ")}]`);
+  }
+  const levels = ins.sends.filter((x) => x.level !== 1);
+  if (levels.length > 0) {
+    lines.push(`send_levels: [${levels.map((x) => `${x.insert}: ${fmtFloat(x.level)}`).join(", ")}]`);
   }
   for (const slot of ins.slots) emitSlot(lines, slot);
 }

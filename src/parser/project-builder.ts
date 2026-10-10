@@ -12,6 +12,7 @@ import {
   decodeMixerParams,
   mixerRecordLayout,
   recordInsert,
+  routeRecord,
   recordSlot,
 } from "../model/mixer-insert.ts";
 import { type Pattern, decodeNotes, decodeControllers } from "../model/pattern.ts";
@@ -887,6 +888,15 @@ export function buildMixerInserts(
   // tail we don't model).
   const recordLayout = mixerRecordLayout(mixerParamsRecords);
   for (const rec of mixerParamsRecords) {
+    const route = routeRecord(rec, recordLayout);
+    if (route) {
+      // FL (≤ 24.1) keeps level records for destinations it doesn't route to; only routed ones count.
+      const src = inserts[route.src];
+      if (src && (src.routes ?? []).includes(route.dst)) {
+        src.sendLevels = { ...(src.sendLevels ?? {}), [route.dst]: rec.msg };
+      }
+      continue;
+    }
     const ins = inserts[recordInsert(rec, recordLayout)];
     if (!ins) continue;
     const slotIdx = recordSlot(rec);
