@@ -97,6 +97,7 @@ import {
   type ClipPlacement,
   type ClipMatch,
 } from "./mutations/index.ts";
+import { addAutomation, type AutomationSpec } from "./mutations/automation.ts";
 import type { Controller, Note } from "./model/pattern.ts";
 import { trackIndexOf } from "./model/arrangement.ts";
 import { planReorganize, reorganizeProject } from "./reorganize/index.ts";
@@ -150,6 +151,8 @@ const WRITE_KINDS = new Set([
   // Epic 12 / F12.2.0 — effect slot mix + on/off
   "set_effect_mix",
   "set_effect_enabled",
+  // Epic 12 / F12.3 — automation clips
+  "add_automation",
   "set_time_signature",
   "set_channel_color",
   "set_insert_color",
@@ -1278,6 +1281,46 @@ function executeWrite(
           path: resolve(path),
           bytes_written: bytes.byteLength,
           fl_ipc_slot_index: result.fl_ipc_slot_index,
+        },
+      };
+    } else if (kind === "add_automation") {
+      const target = args["target"];
+      if (target === null || typeof target !== "object" || Array.isArray(target)) {
+        throw new MutationError("INVALID_ARGS", "args.target is required (object, e.g. {insert: 1, param: \"volume\"})");
+      }
+      const optNum = (k: string): number | undefined => {
+        const v = args[k];
+        if (v === undefined || v === null) return undefined;
+        if (typeof v !== "number" || !Number.isFinite(v)) throw new MutationError("INVALID_ARGS", `args.${k} must be a number`);
+        return v;
+      };
+      const name = args["name"];
+      if (name !== undefined && typeof name !== "string") throw new MutationError("INVALID_ARGS", "args.name must be a string");
+      const r = addAutomation(project, {
+        target: target as AutomationSpec["target"],
+        points: args["points"] as AutomationSpec["points"],
+        shape: args["shape"] as AutomationSpec["shape"],
+        start_bar: optNum("start_bar"),
+        bars: optNum("bars"),
+        position_ticks: optNum("position_ticks"),
+        length_ticks: optNum("length_ticks"),
+        track_index: optNum("track_index"),
+        arrangement_id: optNum("arrangement"),
+        name,
+      });
+      const bytes = serializeFLPProject(r.project);
+      writeFileSync(resolve(path), bytes);
+      return {
+        ok: true,
+        kind,
+        result: {
+          path: resolve(path),
+          bytes_written: bytes.byteLength,
+          channel_iid: r.iid,
+          name: r.name,
+          track_index: r.track_index,
+          position_ticks: r.position_ticks,
+          length_ticks: r.length_ticks,
         },
       };
     } else if (kind === "create_channel") {

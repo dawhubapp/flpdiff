@@ -19,7 +19,8 @@ import type { FLPEvent } from "../parser/event.ts";
 import type { FLPProject } from "../parser/flp-project.ts";
 import { MIXER_PARAM_BASE, PLUGIN_PARAM_FLAG, CHANNEL_PARAMS } from "../model/automation.ts";
 import { decodeMixerParams, insertChannelData, mixerRecordLayout } from "../model/mixer-insert.ts";
-import { MutationError, addClip, createChannel, encodeUtf16LeNullTerminated } from "./index.ts";
+import { MutationError, addClip, createChannel, encodeUtf16LeNullTerminated, insertVolumeFromDb } from "./index.ts";
+import { clipRecordSizeForVersion, decodeClips, trackIndexOf } from "../model/arrangement.ts";
 
 const OP_NEW_CHANNEL = 0x40;
 const OP_ARRANGEMENT_NEW = 0x63;
@@ -28,6 +29,7 @@ const OP_INSERT_END = 0x93;
 const OP_REMOTE_CONTROLLER = 0xe3;
 const OP_AUTOMATION_POINTS = 0xea;
 const OP_MIXER_PARAMS = 0xe1;
+const OP_PLAYLIST = 0xe9;
 const OP_NAME = 0xcb;
 const OP_PLUGIN_RUNTIME = 0xd4;
 
@@ -351,4 +353,182 @@ export function addAutomationClip(
     track_index: opts.track_index,
   });
   return { project: withClip, iid };
+}
+
+/** Loose target form the `add_automation` kind takes. */
+export type AutomationTargetSpec = {
+  insert?: number;
+  slot?: number;
+  /** Send level from `insert` to this insert. */
+  to?: number;
+  channel?: number;
+  param?: string;
+  param_index?: number;
+};
+
+/** A ramp between two values; `*_db` only for insert volume. */
+export type AutomationShape = {
+  from?: number;
+  to?: number;
+  from_db?: number;
+  to_db?: number;
+  curve?: "linear" | "ease_in" | "ease_out" | "hold_then_ramp";
+  /** hold_then_ramp: bars `from` holds before the ramp. */
+  hold_bars?: number;
+};
+
+export type AutomationSpec = {
+  target: AutomationTargetSpec;
+  points?: readonly { ticks: number; value?: number; db?: number; tension?: number }[];
+  shape?: AutomationShape;
+  /** Bar the clip starts on, 0 = song start (or position_ticks). */
+  start_bar?: number;
+  bars?: number;
+  position_ticks?: number;
+  length_ticks?: number;
+  /** Default: the track below the lowest one holding clips. */
+  track_index?: number;
+  name?: string;
+  arrangement_id?: number;
+};
+
+/** FL 26 render: tension -0.5 starts slow and builds late, +0.5 rises early. */
+const EASE_TENSION = 0.5;
+/** Automation values span the target's full range; FL's fader tops out at 1.25. */
+const FADER_MAX = 1.25;
+
+function resolveTarget(spec: AutomationTargetSpec): AutomationTargetInput {
+  const { insert, slot, to, channel, param, param_index } = spec;
+  if (insert !== undefined && channel === undefined) {
+    if (slot !== undefined) {
+      if (param_index !== undefined) return { kind: "effect", insert, slot, param_index };
+      if (param === "mix" || param === "enabled") return { kind: "effect_slot", insert, slot, param };
+    } else if (to !== undefined) {
+      return { kind: "send", insert, to };
+    } else if (param === "volume" || param === "pan" || param === "stereo_separation") {
+      return { kind: "insert", insert, param };
+    }
+  }
+  if (channel !== undefined && insert === undefined) {
+    if (param_index !== undefined) return { kind: "generator", channel, param_index };
+    if (param !== undefined) return { kind: "channel", channel, param };
+  }
+  throw new MutationError(
+    "INVALID_ARGS",
+    "target must be one of {insert, param: volume|pan|stereo_separation}, {insert, to}, " +
+      "{insert, slot, param: mix|enabled}, {insert, slot, param_index}, " +
+      `{channel, param: ${Object.values(CHANNEL_PARAMS).join("|")}}, {channel, param_index}`,
+  );
+}
+
+function defaultName(project: FLPProject, target: AutomationTargetInput): string {
+  const insertName = (i: number) => project.inserts[i]?.name ?? (i === 0 ? "Master" : `Insert ${i}`);
+  const slotName = (i: number, s: number) => {
+    const slot = project.inserts[i]?.slots.find((x) => x.index === s);
+    return (slot?.hasPlugin ? (slot.pluginName ?? slot.internalName) : undefined) ?? `Slot ${s}`;
+  };
+  const channelName = (iid: number) => project.channels.find((c) => c.iid === iid)?.name ?? `Channel ${iid}`;
+  const word = (s: string) => s[0]!.toUpperCase() + s.slice(1).replaceAll("_", " ");
+  switch (target.kind) {
+    case "insert":
+      return `${insertName(target.insert)} - ${word(target.param)}`;
+    case "send":
+      return `${insertName(target.insert)} - Send to ${insertName(target.to)}`;
+    case "effect_slot":
+      return `${slotName(target.insert, target.slot)} - ${insertName(target.insert)} - ${target.param === "mix" ? "Mix level" : "On/off"}`;
+    case "effect":
+      return `${slotName(target.insert, target.slot)} - ${insertName(target.insert)} - Param ${target.param_index}`;
+    case "channel":
+      return `${channelName(target.channel)} - Channel ${target.param.replaceAll("_", " ")}`;
+    case "generator":
+      return `${channelName(target.channel)} - Param ${target.param_index}`;
+  }
+}
+
+function nextFreeTrack(project: FLPProject, arrangementId: number): number {
+  // From the events, not `project.arrangements`: that is the parse-time view
+  // and misses clips added since.
+  const arr = project.arrangements.find((a) => a.id === arrangementId) ?? project.arrangements[0];
+  if (arr === undefined) return 0;
+  const size = clipRecordSizeForVersion(project.metadata);
+  let current = -1;
+  const used: number[] = [];
+  for (const ev of project.events) {
+    if (ev.kind === "u16" && ev.opcode === OP_ARRANGEMENT_NEW) current = ev.value;
+    else if (ev.kind === "blob" && ev.opcode === OP_PLAYLIST && current === arrangementId) {
+      for (const c of decodeClips(ev.payload, size)) used.push(trackIndexOf(arr, c, project.metadata));
+    }
+  }
+  return used.length === 0 ? 0 : Math.max(...used) + 1;
+}
+
+/**
+ * `add_automation`: resolve a loose target, turn a shape or points (values or
+ * insert-volume dB) into points, place the clip by bars or ticks, and name it
+ * the way FL names automation clips.
+ */
+export function addAutomation(
+  project: FLPProject,
+  spec: AutomationSpec,
+): { project: FLPProject; iid: number; track_index: number; position_ticks: number; length_ticks: number; name: string } {
+  const invalid = (msg: string) => new MutationError("INVALID_ARGS", msg);
+  const target = resolveTarget(spec.target ?? {});
+  const isVolume = target.kind === "insert" && target.param === "volume";
+  const valueOf = (value: number | undefined, db: number | undefined, what: string): number => {
+    if (db !== undefined) {
+      if (!isVolume) throw invalid(`${what}: dB values are only for insert volume; use 0..1 values`);
+      return Number((insertVolumeFromDb(db) / FADER_MAX).toFixed(6));
+    }
+    if (value === undefined) throw invalid(`${what}: give a value (0..1)${isVolume ? " or dB" : ""}`);
+    return value;
+  };
+  const num = project.metadata?.timeSignatureNumerator ?? 4;
+  const den = project.metadata?.timeSignatureDenominator ?? 4;
+  const bar = (project.header.ppq * 4 * num) / den;
+  const position = spec.position_ticks ?? Math.round((spec.start_bar ?? 0) * bar);
+  const length = spec.length_ticks ?? (spec.bars !== undefined ? Math.round(spec.bars * bar) : undefined);
+
+  let points: AutomationPointInput[];
+  if (spec.points !== undefined) {
+    points = spec.points.map((p, i) => ({ ticks: p.ticks, value: valueOf(p.value, p.db, `points[${i}]`), tension: p.tension }));
+  } else if (spec.shape !== undefined) {
+    if (length === undefined) throw invalid("a shape needs bars or length_ticks");
+    const s = spec.shape;
+    const from = valueOf(s.from, s.from_db, "shape.from");
+    const to = valueOf(s.to, s.to_db, "shape.to");
+    const curve = s.curve ?? "linear";
+    if (curve === "hold_then_ramp") {
+      const hold = Math.round((s.hold_bars ?? 0) * bar);
+      if (hold < 0 || hold > length) throw invalid(`hold_bars must lie within the clip`);
+      points = [
+        { ticks: 0, value: from },
+        { ticks: hold, value: from },
+        { ticks: length, value: to },
+      ];
+    } else {
+      const tension = curve === "ease_in" ? -EASE_TENSION : curve === "ease_out" ? EASE_TENSION : 0;
+      if (curve !== "linear" && tension === 0) throw invalid(`unknown curve ${curve}`);
+      points = [
+        { ticks: 0, value: from },
+        { ticks: length, value: to, tension },
+      ];
+    }
+  } else {
+    throw invalid("give points or a shape");
+  }
+
+  const arrangementId = spec.arrangement_id ?? 0;
+  const track = spec.track_index ?? nextFreeTrack(project, arrangementId);
+  const name = spec.name ?? defaultName(project, target);
+  const r = addAutomationClip(project, {
+    target,
+    points,
+    name,
+    position_ticks: position,
+    length_ticks: length,
+    track_index: track,
+    arrangement_id: arrangementId,
+  });
+  const ppqLen = length ?? Math.max(...points.map((p) => p.ticks), project.header.ppq);
+  return { project: r.project, iid: r.iid, track_index: track, position_ticks: position, length_ticks: ppqLen, name };
 }

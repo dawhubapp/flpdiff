@@ -210,3 +210,74 @@ describe("addAutomationClip", () => {
     expect(bad({ points: ramp, length_ticks: 100 })).toThrow(MutationError);
   });
 });
+
+describe("addAutomation (the add_automation kind)", () => {
+  const BAR = 384;
+  const pointsOf = (p: FLPProject, iid: number) =>
+    p.channels.find((c) => c.iid === iid)!.automationPoints!.map((x) => [x.position * 96, Number(x.value.toFixed(4)), x.tension]);
+
+  test("a linear shape over bars, with FL-style name and the next free track", async () => {
+    const { addAutomation } = await import("../src/mutations/automation.ts");
+    const r = addAutomation(load(BASE_EMPTY), {
+      target: { insert: 1, param: "volume" },
+      shape: { from: 0, to: 0.8 },
+      start_bar: 2,
+      bars: 4,
+    });
+    expect([r.position_ticks, r.length_ticks, r.track_index, r.name]).toEqual([2 * BAR, 4 * BAR, 0, "Insert 1 - Volume"]);
+    const p = reparse(r.project);
+    expect(pointsOf(p, r.iid)).toEqual([
+      [0, 0, 0],
+      [4 * BAR, 0.8, 0],
+    ]);
+    const next = addAutomation(r.project, { target: { insert: 2, param: "pan" }, shape: { from: 0, to: 1 }, bars: 1 });
+    expect(next.track_index).toBe(1);
+  });
+
+  test("volume in dB uses the measured fader curve (0 dB = 0.8)", async () => {
+    const { addAutomation } = await import("../src/mutations/automation.ts");
+    const r = addAutomation(load(BASE_EMPTY), {
+      target: { insert: 1, param: "volume" },
+      shape: { from_db: -12.7, to_db: 0 },
+      bars: 2,
+    });
+    expect(pointsOf(reparse(r.project), r.iid).map((x) => x[1])).toEqual([0.4, 0.8]);
+  });
+
+  test("ease_in, ease_out and hold_then_ramp", async () => {
+    const { addAutomation } = await import("../src/mutations/automation.ts");
+    const base = load(BASE_EMPTY);
+    const shape = (s: Record<string, unknown>) => {
+      const r = addAutomation(base, { target: { insert: 1, param: "volume" }, shape: { from: 0, to: 1, ...s }, bars: 4 });
+      return pointsOf(reparse(r.project), r.iid);
+    };
+    // FL 26 render: tension -0.5 starts slow and builds late, +0.5 rises early.
+    expect(shape({ curve: "ease_in" })[1]![2]).toBeCloseTo(-0.5);
+    expect(shape({ curve: "ease_out" })[1]![2]).toBeCloseTo(0.5);
+    expect(shape({ curve: "hold_then_ramp", hold_bars: 3 })).toEqual([
+      [0, 0, 0],
+      [3 * BAR, 0, 0],
+      [4 * BAR, 1, 0],
+    ]);
+  });
+
+  test("target forms and their errors", async () => {
+    const { addAutomation } = await import("../src/mutations/automation.ts");
+    const base = load(BASE_EMPTY);
+    const kindOf = (target: Record<string, unknown>) => {
+      const r = addAutomation(base, { target, shape: { from: 0, to: 1 }, bars: 1 });
+      const p = reparse(r.project);
+      return [classifyAutomationTarget(p.channels.find((c) => c.iid === r.iid)!.automationTarget!, p).kind, r.name];
+    };
+    expect(kindOf({ insert: 1, to: 2 })).toEqual(["insert", "Insert 1 - Send to Insert 2"]);
+    expect(kindOf({ insert: 1, slot: 2, param: "mix" })).toEqual(["effect_slot", "Slot 2 - Insert 1 - Mix level"]);
+    expect(kindOf({ insert: 1, slot: 2, param_index: 7 })).toEqual(["effect", "Slot 2 - Insert 1 - Param 7"]);
+    expect(kindOf({ channel: 0, param: "pitch" })).toEqual(["channel", "Sampler - Channel pitch"]);
+    expect(kindOf({ channel: 0, param_index: 3 })).toEqual(["generator", "Sampler - Param 3"]);
+    expect(kindOf({ insert: 0, param: "volume" })[1]).toBe("Master - Volume");
+    const bad = (spec: Record<string, unknown>) => () => addAutomation(base, { shape: { from: 0, to: 1 }, bars: 1, ...spec } as never);
+    expect(bad({ target: { insert: 1 } })).toThrow(MutationError);
+    expect(bad({ target: { insert: 1, param: "pan" }, shape: { from_db: -6, to_db: 0 } })).toThrow(MutationError);
+    expect(bad({ target: { insert: 1, param: "volume" }, shape: undefined, points: undefined })).toThrow(MutationError);
+  });
+});
