@@ -55,6 +55,7 @@
   "scripts": {
     "test": "bun test",
     "typecheck": "tsc --noEmit",
+    "build": "tsc -p tsconfig.build.json",
     "cli": "bun run src/cli.ts",
     "build:binary": "bun build src/cli.ts --compile --outfile dist/flpdiff",
     "build:binary:all": "bun run build:binary:darwin-arm64 && bun run build:binary:darwin-x64 && bun run build:binary:linux-x64 && bun run build:binary:linux-arm64 && bun run build:binary:win-x64",

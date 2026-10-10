@@ -25,5 +25,7 @@
     "noUnusedLocals": false,
     "noUnusedParameters": false,
     "noPropertyAccessFromIndexSignature": false
-  }
+  },
+  // dist/ is the Node build (tsconfig.build.json); never type-check it as source.
+  "exclude": ["dist", "node_modules"]
 }

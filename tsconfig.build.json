@@ -1,0 +1,17 @@
+{
+  // Emits dist/ (JS + .d.ts) for Node consumers. Bun and the tests keep
+  // running src/*.ts directly through tsconfig.json.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "outDir": "dist",
+    "rootDir": "src",
+    "declaration": true,
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "resolveJsonModule": true,
+    "rewriteRelativeImportExtensions": true,
+    "allowJs": false
+  },
+  "include": ["src"]
+}
