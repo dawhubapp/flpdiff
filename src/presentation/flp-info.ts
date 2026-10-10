@@ -36,6 +36,8 @@ type PathJson = { _type: "path"; value: string };
 type PluginJson = {
   _type: "Plugin";
   name: string;
+  /** FL's internal plugin name (0xC9), unaffected by user renames. */
+  internal_name?: string | null;
   vendor: string | null;
   is_vst: boolean;
   state: null;
@@ -280,6 +282,7 @@ function pluginToJson(plugin: ChannelPlugin | undefined): PluginJson | null {
   return {
     _type: "Plugin",
     name,
+    internal_name: plugin.internalName ?? null,
     vendor,
     is_vst: isVst,
     state: null,
@@ -312,6 +315,7 @@ function slotPluginToJson(slot: MixerSlot): PluginJson | null {
   return {
     _type: "Plugin",
     name,
+    internal_name: slot.internalName ?? null,
     vendor: isVst ? slot.pluginVendor ?? null : null,
     is_vst: isVst,
     state: null,

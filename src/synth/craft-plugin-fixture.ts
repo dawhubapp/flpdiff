@@ -67,6 +67,9 @@ export function extractPluginSlotScope(
   let inMixer = false;
   let candidateStart = -1;
   let candidateName: string | null = null;
+  // Producers rename slots (0xCB); the internal name (0xC9) still identifies the plugin.
+  let candidateInternal: string | null = null;
+  const matches = () => candidateName === pluginName || candidateInternal === pluginName;
 
   for (let i = 0; i < donor.events.length; i++) {
     const ev = donor.events[i]!;
@@ -76,6 +79,7 @@ export function extractPluginSlotScope(
       curSlot = 0;
       candidateStart = i + 1;
       candidateName = null;
+      candidateInternal = null;
       continue;
     }
     if (!inMixer) continue;
@@ -83,7 +87,7 @@ export function extractPluginSlotScope(
     if (ev.kind === "u16" && ev.opcode === OP_NEW_SLOT) {
       // Close any pending candidate scope; check if it matched.
       if (candidateStart >= 0) {
-        if (candidateName === pluginName) {
+        if (matches()) {
           return {
             scope: donor.events.slice(candidateStart, i),
             donorInsert: curInsert,
@@ -94,11 +98,12 @@ export function extractPluginSlotScope(
       curSlot = ev.value;
       candidateStart = i + 1;
       candidateName = null;
+      candidateInternal = null;
       continue;
     }
 
     if (ev.opcode === OP_INSERT_END) {
-      if (candidateStart >= 0 && candidateName === pluginName) {
+      if (candidateStart >= 0 && matches()) {
         return {
           scope: donor.events.slice(candidateStart, i),
           donorInsert: curInsert,
@@ -109,11 +114,13 @@ export function extractPluginSlotScope(
       curSlot = 0;
       candidateStart = -1;
       candidateName = null;
+      candidateInternal = null;
       continue;
     }
 
     if (ev.kind === "blob" && ev.opcode === OP_PLUGIN_INTERNAL_NAME) {
       const n = decodeName(ev.payload);
+      if (n.length > 0 && candidateInternal === null) candidateInternal = n;
       if (n.length > 0 && candidateName === null) candidateName = n;
     }
     if (ev.kind === "blob" && ev.opcode === OP_PLUGIN_NAME) {

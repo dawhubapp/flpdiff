@@ -24,6 +24,8 @@ import {
   MutationError,
 } from "../src/mutations/index.ts";
 import { FST_CONTAINER_KIND } from "../src/synth/extract-fst.ts";
+import { extractPluginSlotScope } from "../src/synth/craft-plugin-fixture.ts";
+import { toFlpInfoJson } from "../src/presentation/flp-info.ts";
 
 // --------------------------------------------------------------------------- //
 // Synthetic helpers                                                           //
@@ -334,5 +336,18 @@ describe.if(FL_AVAILABLE)("loadFactoryEffectPreset — real factory presets", ()
       .filter((e) => e.kind === "blob" && e.opcode === 0xc9 && e.payload.byteLength > 0)
       .map((e) => decodeUtf16LeBytes((e as { payload: Uint8Array }).payload));
     expect(pluginNames).toContain("Fruity Reeverb 2");
+  });
+});
+
+describe("donor slot matching", () => {
+  const SH1 =
+    "/Applications/FL Studio 2026.app/Contents/Resources/FL/Data/Demo projects/Demo songs/Purps On The Beat Feat Luclover - Stroll Up.flp";
+  test.skipIf(!existsSync(SH1))("a renamed slot still matches by its internal plugin name", () => {
+    const donor = parseFLPFile(readFileSync(SH1).buffer as ArrayBuffer);
+    // Insert 2 'Vocal' slot 8 is a Fruity Reeverb 2 renamed "Sandy crust" in this song.
+    const renamed = toFlpInfoJson(donor).mixer.inserts.flatMap((i) => i.slots).find((s) => s.plugin?.name === "Sandy crust");
+    expect(renamed?.plugin?.internal_name).toBeTruthy();
+    const { scope } = extractPluginSlotScope(donor, renamed!.plugin!.internal_name!);
+    expect(scope.length).toBeGreaterThan(0);
   });
 });
