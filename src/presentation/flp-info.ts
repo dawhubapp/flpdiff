@@ -105,6 +105,8 @@ type MixerSlotJson = {
   _type: "MixerSlot";
   index: number;
   enabled: boolean;
+  /** Dry/wet, 1.0 = fully wet. */
+  mix: number;
   plugin: PluginJson | null;
 };
 
@@ -398,14 +400,12 @@ function toMixerSlot(slot: MixerSlot): MixerSlotJson {
   return {
     _type: "MixerSlot",
     index: slot.index,
-    // Python always reports `enabled: true` here, regardless of the
-    // SlotEnabled MixerParams record value — a quirk of the
-    // reference adapter: the lookup misses on the slot's params and
-    // a fallback in the reference adapter substitutes `True`. Our
-    // parser decodes the record faithfully (`slot.enabled` reflects
-    // the real bit), but the presentation layer hard-codes `true`
-    // to match Python's wire output.
-    enabled: true,
+    // The Python reference always reported `enabled: true` (its record
+    // lookup missed); we report the decoded SlotEnabled bit so a switched-
+    // off effect is visible.
+    enabled: slot.enabled ?? true,
+    // SlotMix record: 12800 = fully wet (FL's default).
+    mix: slot.mix === undefined ? 1 : slot.mix / 12800,
     plugin: slotPluginToJson(slot),
   };
 }

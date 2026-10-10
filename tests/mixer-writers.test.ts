@@ -9,6 +9,8 @@ import {
   setInsertPan,
   setInsertRoutes,
   setInsertVolume,
+  setSlotEnabled,
+  setSlotMix,
 } from "../src/mutations/index.ts";
 import type { FLPProject } from "../src/parser/flp-project.ts";
 import { parseFLPFile } from "../src/parser/flp-project.ts";
@@ -217,5 +219,37 @@ describe("channel → insert routing (0x68)", () => {
     const events = [...p.events];
     events.splice(at + 1, 0, { kind: "u8", opcode: 0x16, value: 7 }); // stale legacy routing
     expect(reparse({ ...p, events }).channels.find((c) => c.iid === 0)?.targetInsert).toBe(5);
+  });
+});
+
+describe("effect slot mix and on/off", () => {
+  test("mix writes only that slot's record", () => {
+    const out = reparse(setSlotMix(base(), 2, 3, 0.5));
+    expect(out.inserts[2]?.slots[3]?.mix).toBe(6400);
+    expect(out.inserts[2]?.slots[2]?.mix).toBe(12800);
+    expect(out.inserts[3]?.slots[3]?.mix).toBe(12800);
+  });
+
+  test("a slot can be switched off and back on", () => {
+    const off = reparse(setSlotEnabled(base(), 4, 0, false));
+    expect(off.inserts[4]?.slots[0]?.enabled).toBe(false);
+    expect(reparse(setSlotEnabled(off, 4, 0, true)).inserts[4]?.slots[0]?.enabled).toBe(true);
+  });
+
+  test("slot 0 mix doesn't collide with a route-level record to insert 1 (same id + channel_data)", () => {
+    const routed = reparse(setInsertRoutes(base(), 2, [{ to: 0 }, { to: 1, level: 0.25 }]));
+    const out = reparse(setSlotMix(routed, 2, 0, 0.5));
+    expect(out.inserts[2]?.slots[0]?.mix).toBe(6400);
+    expect(out.inserts[2]?.sendLevels).toEqual({ 1: 3200 });
+  });
+
+  test.skipIf(!existsSync(MIC_CHECK))("inserts above 64", () => {
+    const out = reparse(setSlotMix(load(MIC_CHECK), 70, 1, 0.25));
+    expect(out.inserts[70]?.slots[1]?.mix).toBe(3200);
+  });
+
+  test("rejects slots beyond FL's ten and out-of-range mix", () => {
+    expect(() => setSlotMix(base(), 2, 10, 0.5)).toThrow(MutationError);
+    expect(() => setSlotMix(base(), 2, 0, 1.5)).toThrow(MutationError);
   });
 });

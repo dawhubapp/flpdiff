@@ -19,6 +19,7 @@ function slot(overrides: Partial<SlotJson> = {}): SlotJson {
     _type: "MixerSlot",
     index: 0,
     enabled: true,
+    mix: 1,
     plugin: null,
     ...overrides,
   };

@@ -2,13 +2,20 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import type { FLPProject } from "../src/parser/flp-project.ts";
 import { parseFLPFile } from "../src/parser/flp-project.ts";
+import { serializeFLPProject } from "../src/parser/flp-write.ts";
+import { setSlotEnabled } from "../src/mutations/index.ts";
 import { decodeMixerParams, renderCanonical } from "../src/index.ts";
 import { insertChannelData, mixerRecordLayout, recordInsert } from "../src/model/mixer-insert.ts";
 import { toFlpInfoJson } from "../src/presentation/flp-info.ts";
 
 const load = (p: string) => {
   const b = readFileSync(p);
+  return parseFLPFile(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
+};
+const reparse = (p: FLPProject) => {
+  const b = serializeFLPProject(p);
   return parseFLPFile(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
 };
 const BASE_EMPTY = join(import.meta.dir, "corpus/re_base/fl25/base_empty.flp");
@@ -85,3 +92,13 @@ describe("mixer record layout helpers", () => {
   });
 });
 
+
+test("describe exposes each slot's dry/wet mix (1.0 = fully wet)", () => {
+  const slot = toFlpInfoJson(load(BASE_EMPTY)).mixer.inserts[2]!.slots[3]!;
+  expect(slot.mix).toBe(1);
+});
+
+test("describe reports a switched-off slot", () => {
+  const out = reparse(setSlotEnabled(load(BASE_EMPTY), 2, 3, false));
+  expect(toFlpInfoJson(out).mixer.inserts[2]!.slots[3]!.enabled).toBe(false);
+});

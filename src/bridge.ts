@@ -50,6 +50,8 @@ import {
   setInsertPan,
   setInsertRoutes,
   insertVolumeFromDb,
+  setSlotMix,
+  setSlotEnabled,
   setTimeSignature,
   setChannelColor,
   setInsertColor,
@@ -145,6 +147,9 @@ const WRITE_KINDS = new Set([
   "set_insert_volume",
   "set_insert_pan",
   "set_insert_routes",
+  // Epic 12 / F12.2.0 — effect slot mix + on/off
+  "set_effect_mix",
+  "set_effect_enabled",
   "set_time_signature",
   "set_channel_color",
   "set_insert_color",
@@ -680,6 +685,24 @@ function executeWrite(
         return lvl === undefined ? { to } : { to, level: lvl };
       });
       mutated = setInsertRoutes(project, index, parsed);
+    } else if (kind === "set_effect_mix" || kind === "set_effect_enabled") {
+      const index = Number(args["index"]);
+      const slot = Number(args["slot"]);
+      if (!Number.isInteger(index) || !Number.isInteger(slot)) {
+        throw new MutationError("INVALID_ARGS", "args.index and args.slot are required (integers)");
+      }
+      if (kind === "set_effect_mix") {
+        const value = Number(args["value"]);
+        if (args["value"] === undefined || !Number.isFinite(value)) {
+          throw new MutationError("INVALID_ARGS", "args.value is required (0..1, 1 = fully wet)");
+        }
+        mutated = setSlotMix(project, index, slot, value);
+      } else {
+        if (typeof args["enabled"] !== "boolean") {
+          throw new MutationError("INVALID_ARGS", "args.enabled is required (boolean)");
+        }
+        mutated = setSlotEnabled(project, index, slot, args["enabled"]);
+      }
     } else if (kind === "set_time_signature") {
       const num = Number(args["numerator"]);
       const denom = Number(args["denominator"]);

@@ -3668,6 +3668,7 @@ export function upsertMixerParam(
   insertIndex: number,
   id: number,
   msg: number,
+  slot = 0,
 ): FLPProject {
   const nInserts = countInserts(project.events);
   if (!Number.isInteger(insertIndex) || insertIndex < 0 || insertIndex >= nInserts) {
@@ -3681,13 +3682,14 @@ export function upsertMixerParam(
   if (at < 0 || ev === undefined || ev.kind !== "blob") {
     throw new MutationError("EVENT_NOT_FOUND", "project has no MixerParams (0xE1) event");
   }
-  const channelData = insertChannelData(insertIndex, mixerRecordLayout(decodeMixerParams(ev.payload)), nInserts);
+  const channelData = insertChannelData(insertIndex, mixerRecordLayout(decodeMixerParams(ev.payload)), nInserts) + slot;
   let payload = new Uint8Array(ev.payload);
   let view = new DataView(payload.buffer);
   let found = -1;
   let template = -1;
   for (let o = 0; o + MIXER_PARAM_RECORD_SIZE <= payload.byteLength; o += MIXER_PARAM_RECORD_SIZE) {
-    if (payload[o + 4] !== id) continue;
+    // Route-level records (kind 0x20) reuse small ids: "id 1" there is a route to insert 1.
+    if (payload[o + 4] !== id || payload[o + 5] === ROUTE_RECORD_KIND) continue;
     if (template < 0) template = o;
     if (view.getUint16(o + 6, true) === channelData) {
       found = o;
@@ -3719,6 +3721,32 @@ export function setInsertVolume(project: FLPProject, index: number, value: numbe
     throw new MutationError("INVALID_ARGS", `insert volume must be in [0, 1.25], got ${value}`);
   }
   return upsertMixerParam(project, index, MIXER_PARAM_VOLUME, Math.round(value * INSERT_VOLUME_UNITY));
+}
+
+/** FL mixer inserts have ten effect slots. */
+const MIXER_SLOT_COUNT = 10;
+const MIXER_PARAM_SLOT_ENABLED = 0;
+const MIXER_PARAM_SLOT_MIX = 1;
+
+function checkSlot(slot: number): void {
+  if (!Number.isInteger(slot) || slot < 0 || slot >= MIXER_SLOT_COUNT) {
+    throw new MutationError("INVALID_ARGS", `effect slot must be 0..${MIXER_SLOT_COUNT - 1}, got ${slot}`);
+  }
+}
+
+/** Dry/wet mix of one effect slot: 1.0 = fully wet (FL's default), 0 = bypassed by mix. */
+export function setSlotMix(project: FLPProject, index: number, slot: number, value: number): FLPProject {
+  checkSlot(slot);
+  if (!Number.isFinite(value) || value < 0 || value > 1) {
+    throw new MutationError("INVALID_ARGS", `effect mix must be in [0, 1], got ${value}`);
+  }
+  return upsertMixerParam(project, index, MIXER_PARAM_SLOT_MIX, Math.round(value * INSERT_VOLUME_UNITY), slot);
+}
+
+/** Switch one effect slot on or off. */
+export function setSlotEnabled(project: FLPProject, index: number, slot: number, enabled: boolean): FLPProject {
+  checkSlot(slot);
+  return upsertMixerParam(project, index, MIXER_PARAM_SLOT_ENABLED, enabled ? 1 : 0, slot);
 }
 
 /** Insert pan, -1 (left) .. 1 (right). */
