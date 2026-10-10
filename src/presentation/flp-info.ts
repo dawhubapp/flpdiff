@@ -18,6 +18,7 @@ import type { FLPProject } from "../parser/flp-project.ts";
 import type { Channel, RGBA, ChannelPlugin } from "../model/channel.ts";
 import type { MixerInsert, MixerSlot } from "../model/mixer-insert.ts";
 import type { Pattern, Note } from "../model/pattern.ts";
+import type { ProjectMetadata } from "../model/metadata.ts";
 import { type Arrangement, type Clip, type TimeMarker, trackIndexOf } from "../model/arrangement.ts";
 
 // --- JSON shape types (mirroring Python's `flp-info` output) ---------- //
@@ -485,7 +486,7 @@ function toTrack(t: Arrangement["tracks"][number], items: PlaylistItemJson[]): T
   };
 }
 
-function toArrangement(a: Arrangement): ArrangementJson {
+function toArrangement(a: Arrangement, metadata?: ProjectMetadata): ArrangementJson {
   // Per-track clip redistribution. The reference adapter walks the
   // playlist blob and groups clips by the relation
   // `track_idx = max_idx - track_rvidx` (max_idx = 499 on FL 12.9.1+, 198 before).
@@ -493,7 +494,7 @@ function toArrangement(a: Arrangement): ArrangementJson {
   // them per track index, then hand each track its slice.
   const itemsByTrack = new Map<number, PlaylistItemJson[]>();
   for (const clip of a.clips) {
-    const trackIdx = trackIndexOf(a, clip);
+    const trackIdx = trackIndexOf(a, clip, metadata);
     const bucket = itemsByTrack.get(trackIdx) ?? [];
     bucket.push(toPlaylistItem(clip));
     itemsByTrack.set(trackIdx, bucket);
@@ -621,7 +622,7 @@ export function toFlpInfoJson(project: FLPProject): FlpInfoJson {
       _type: "Mixer",
       inserts: project.inserts.map(toMixerInsert),
     },
-    arrangements: project.arrangements.map(toArrangement),
+    arrangements: project.arrangements.map((a) => toArrangement(a, project.metadata)),
     opaque_events: [], // TS doesn't currently classify unknowns as opaque.
     score_log: [],
   };

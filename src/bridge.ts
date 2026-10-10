@@ -1572,7 +1572,7 @@ function execute(req: BridgeRequest): BridgeResponse {
               position_ticks: c.position,
               length_ticks: c.length,
               // Un-reverse track index so 0 = top track in FL's display.
-              track_index: trackIndexOf(arr, c),
+              track_index: trackIndexOf(arr, c, project.metadata),
               kind: isPattern ? "pattern" : "channel",
               ref_id: isPattern ? c.item_index - PATTERN_BASE : c.item_index,
               group: c.group,

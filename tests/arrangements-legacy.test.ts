@@ -79,9 +79,20 @@ describe("track index of a clip", () => {
     expect(trackIndexOf({ id: 0, tracks: [], clips: [], timemarkers: [] }, clip(497))).toBe(2);
   });
 
+  test("FL 12.9.1+ files may save fewer track descriptors than the 500 their clips count on", () => {
+    // Exoplanet (FL 12.9.3) writes 108 0xEE descriptors per arrangement, but
+    // its clips' reversed indices are relative to 499.
+    const fl129 = { version: { major: 12, minor: 9, patch: 3, build: 321 } } as unknown as ProjectMetadata;
+    const arr = { id: 0, tracks: tracks(108), clips: [], timemarkers: [] };
+    expect(trackIndexOf(arr, clip(454), fl129)).toBe(45);
+    // Pre-12.9.1 versions keep the 199-track numbering whatever the descriptor count.
+    expect(trackIndexOf(arr, clip(196), FL12)).toBe(2);
+  });
+
   test("describe JSON puts FL 12.5 clips on their tracks", () => {
     const buf = readFileSync(join(import.meta.dir, "corpus/re_base/fl25/base_empty.flp"));
     const project = parseFLPFile(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
+    project.metadata = { ...project.metadata, version: { major: 12, minor: 5, patch: 1, build: 5 } };
     project.arrangements = [{ id: 0, tracks: tracks(199), clips: [clip(196)], timemarkers: [] }];
     const json = toFlpInfoJson(project);
     expect(json.arrangements[0]?.tracks[2]?.items).toHaveLength(1);
