@@ -26,7 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Subpath exports for library consumers (the flstudio-mcp server):
   `flpdiff/mutations`, `flpdiff/mutations/automation`, `flpdiff/presentation/flp-info`,
   `flpdiff/reorganize`, `flpdiff/summary`, `flpdiff/fl-paths`, `flpdiff/model/*`,
-  `flpdiff/parser/*`, `flpdiff/synth/*`.
+  `flpdiff/parser/*`. Each also has a `default` entry, so `require("flpdiff")`
+  works in Node 22.12+ (Node can `require()` ES modules).
 
 ## [0.1.3] — 2026-07-04
 

@@ -61,6 +61,19 @@ describe("packed tarball under Node", () => {
     expect(JSON.parse(r.out)).toEqual(JSON.parse(JSON.stringify(viaBun)));
   });
 
+  test("CommonJS consumers can require() the package", () => {
+    writeFileSync(
+      join(app, "smoke.cjs"),
+      `const { parseFLPFile } = require("flpdiff");
+       const { addClip } = require("flpdiff/mutations");
+       const { decodeClips } = require("flpdiff/model/arrangement");
+       process.stdout.write([parseFLPFile, addClip, decodeClips].map((f) => typeof f).join(","));`,
+    );
+    const r = sh([NODE, "smoke.cjs"], app);
+    expect(r.err).toBe("");
+    expect(r.out).toBe("function,function,function");
+  });
+
   test("the installed CLI runs", () => {
     const r = sh([NODE, "node_modules/flpdiff/dist/bin.js", "info", BASE], app);
     expect(r.code).toBe(0);
