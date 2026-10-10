@@ -11,7 +11,8 @@
     "moduleResolution": "NodeNext",
     "resolveJsonModule": true,
     "rewriteRelativeImportExtensions": true,
-    "allowJs": false
+    "allowJs": false,
+    "customConditions": []
   },
   "include": ["src"]
 }

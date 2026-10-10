@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Node support: flpdiff now ships a JavaScript build (`dist/`, JS + `.d.ts`) next to
+  its TypeScript source, so Node ≥ 22 can import it (`engines.node >=22`). Bun keeps
+  resolving `src/*.ts` through a `bun` export condition.
+- Subpath exports for library consumers (the flstudio-mcp server):
+  `flpdiff/mutations`, `flpdiff/mutations/automation`, `flpdiff/presentation/flp-info`,
+  `flpdiff/reorganize`, `flpdiff/summary`, `flpdiff/fl-paths`, `flpdiff/model/*`,
+  `flpdiff/parser/*`, `flpdiff/synth/*`.
+
 ## [0.1.3] — 2026-07-04
 
 ### Added

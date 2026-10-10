@@ -10,6 +10,8 @@
 
     // Bundler mode
     "moduleResolution": "bundler",
+    // Resolve flpdiff's own exports to src/ like Bun does (the "bun" condition).
+    "customConditions": ["bun"],
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
     "noEmit": true,
