@@ -102,3 +102,21 @@ describe("classifyAutomationTarget", () => {
     expect(auto.automation_target).toEqual({ kind: "insert", insert: 3, param: "volume", param_id: 192 });
   });
 });
+
+describe("describe automation points", () => {
+  test("carry exact ticks; `position` is FL's beats", async () => {
+    const { addAutomationClip } = await import("../src/mutations/automation.ts");
+    const { toFlpInfoJson } = await import("../src/presentation/flp-info.ts");
+    const { project, iid } = addAutomationClip(load(BASE_EMPTY), {
+      target: { kind: "insert", insert: 1, param: "volume" },
+      points: [
+        { ticks: 0, value: 0 },
+        { ticks: 1536 + 48, value: 1 },
+      ],
+      position_ticks: 0,
+      track_index: 2,
+    });
+    const auto = toFlpInfoJson(reparse(project)).channels.find((c) => c.iid === iid)!;
+    expect(auto.automation_points.map((p) => p.ticks)).toEqual([0, 1584]);
+  });
+});

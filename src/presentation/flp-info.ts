@@ -46,9 +46,12 @@ type PluginJson = {
 
 type AutomationPointJson = {
   _type: "AutomationPoint";
+  /** Beats from the clip start, rounded (Python reference parity). */
   position: number;
   value: number;
   tension: number;
+  /** Exact ticks from the clip start. */
+  ticks?: number;
 };
 
 type ChannelJson = {
@@ -329,8 +332,9 @@ function slotPluginToJson(slot: MixerSlot): PluginJson | null {
 
 function toChannel(
   ch: Channel,
-  project?: { channels: readonly Channel[]; inserts: readonly MixerInsert[] },
+  project?: { channels: readonly Channel[]; inserts: readonly MixerInsert[]; header?: { ppq: number } },
 ): ChannelJson {
+  const ppq = project?.header?.ppq ?? 96;
   // FL default pan/volume when no Levels event: pan=6400 (centre), volume=10000.
   // Python's pan-normalisation clamps to [-1, 1]; FL occasionally
   // stores values outside that range (raw 8425 observed — clamps
@@ -367,6 +371,8 @@ function toChannel(
       position: p.position,
       value: p.value,
       tension: p.tension,
+      // Exact position in ticks; `position` is FL's beats, rounded.
+      ticks: Math.round((p.beats ?? p.position) * ppq),
     })),
     automation_target:
       ch.kind === "automation" && ch.automationTarget !== undefined && project !== undefined

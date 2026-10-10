@@ -269,9 +269,12 @@ export type AutomationTarget = {
  * (rounded to an int), `value` in 0..1, `tension` in -1..1.
  */
 export type AutomationPoint = {
+  /** Beats from the clip start, rounded to an integer (Python reference parity). */
   position: number;
   value: number;
   tension: number;
+  /** Exact beats from the clip start (FL stores f64 beat deltas). */
+  beats?: number;
 };
 
 /**
@@ -329,7 +332,7 @@ export function decodeAutomationPoints(payload: Uint8Array): AutomationPoint[] {
     position += offset;
     const value = view.getFloat64(p + 8, true);
     const tension = view.getFloat32(p + 16, true);
-    out[i] = { position: pythonRound(position), value, tension };
+    out[i] = { position: pythonRound(position), value, tension, beats: Math.round(position * 1e6) / 1e6 };
   }
   return out;
 }
