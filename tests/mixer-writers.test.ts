@@ -1,0 +1,76 @@
+import { describe, expect, test } from "bun:test";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { MutationError, setInsertPan, setInsertVolume } from "../src/mutations/index.ts";
+import type { FLPProject } from "../src/parser/flp-project.ts";
+import { parseFLPFile } from "../src/parser/flp-project.ts";
+import { serializeFLPProject } from "../src/parser/flp-write.ts";
+
+const load = (p: string) => {
+  const b = readFileSync(p);
+  return parseFLPFile(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
+};
+const reparse = (p: FLPProject) => {
+  const b = serializeFLPProject(p);
+  return parseFLPFile(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
+};
+const base = () => load(join(import.meta.dir, "corpus/re_base/fl25/base_empty.flp"));
+const MIC_CHECK =
+  "/Applications/FL Studio 2026.app/Contents/Resources/FL/Data/Demo projects/Demo songs/Jay Cactus x Confz - Mic Check Ready.flp";
+
+describe("insert volume/pan writers", () => {
+  test("volume updates the insert's record in place", () => {
+    const before = base();
+    const out = reparse(setInsertVolume(before, 3, 0.5));
+    expect(out.inserts[3]?.volume).toBe(6400);
+    expect(out.inserts[2]?.volume).toBe(12800);
+    expect(serializeFLPProject(setInsertVolume(before, 3, 0.5)).byteLength).toBe(
+      serializeFLPProject(before).byteLength,
+    );
+  });
+
+  test("pan round-trips and other inserts keep theirs", () => {
+    const out = reparse(setInsertPan(base(), 5, -1));
+    expect(out.inserts[5]?.pan).toBe(-6400);
+    expect(out.inserts[4]?.pan).toBe(0);
+  });
+
+  test.skipIf(!existsSync(MIC_CHECK))("inserts above 64 (FL 25 records cross 0x8000)", () => {
+    const before = load(MIC_CHECK);
+    const out = reparse(setInsertVolume(before, 70, 0.25));
+    expect(out.inserts[70]?.volume).toBe(3200);
+    expect(out.inserts.map((i, k) => (k === 70 ? null : i.volume))).toEqual(
+      before.inserts.map((i, k) => (k === 70 ? null : i.volume)),
+    );
+  });
+
+  test("appends a record for an insert that has none yet", () => {
+    const p = base();
+    const at = p.events.findIndex((e) => e.kind === "blob" && e.opcode === 0xe1);
+    const ev = p.events[at]!;
+    if (ev.kind !== "blob") throw new Error("no 0xE1");
+    const v = new DataView(ev.payload.buffer, ev.payload.byteOffset, ev.payload.byteLength);
+    const kept: number[] = [];
+    for (let o = 0; o + 12 <= ev.payload.byteLength; o += 12) {
+      const isInsert3Volume = ev.payload[o + 4] === 192 && v.getUint16(o + 6, true) === 0x7000 + (3 << 6);
+      if (!isInsert3Volume) kept.push(o);
+    }
+    const payload = new Uint8Array(kept.length * 12);
+    kept.forEach((o, k) => payload.set(ev.payload.slice(o, o + 12), k * 12));
+    const events = [...p.events];
+    events[at] = { kind: "blob", opcode: 0xe1, payload };
+    const stripped = reparse({ ...p, events });
+    expect(stripped.inserts[3]?.volume).toBeUndefined();
+    const out = reparse(setInsertVolume(stripped, 3, 0.75));
+    expect(out.inserts[3]?.volume).toBe(9600);
+    expect(out.inserts[4]?.volume).toBe(12800);
+  });
+
+  test("rejects out-of-range values and inserts that don't exist", () => {
+    expect(() => setInsertVolume(base(), 3, 2)).toThrow(MutationError);
+    expect(() => setInsertVolume(base(), 3, -0.1)).toThrow(MutationError);
+    expect(() => setInsertPan(base(), 3, 1.5)).toThrow(MutationError);
+    expect(() => setInsertVolume(base(), 40, 0.5)).toThrow(/no mixer insert/);
+  });
+});

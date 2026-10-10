@@ -46,6 +46,8 @@ import {
   setPatternName,
   setChannelName,
   setInsertName,
+  setInsertVolume,
+  setInsertPan,
   setTimeSignature,
   setChannelColor,
   setInsertColor,
@@ -137,6 +139,9 @@ const WRITE_KINDS = new Set([
   "set_pattern_name",
   "set_channel_name",
   "set_insert_name",
+  // Epic 12 / F12.1 — mixer insert faders
+  "set_insert_volume",
+  "set_insert_pan",
   "set_time_signature",
   "set_channel_color",
   "set_insert_color",
@@ -621,6 +626,19 @@ function executeWrite(
         throw new MutationError("INVALID_ARGS", "args.name is required (string)");
       }
       mutated = setInsertName(project, index, name);
+    } else if (kind === "set_insert_volume" || kind === "set_insert_pan") {
+      const index = Number(args["index"]);
+      const value = Number(args["value"]);
+      if (!Number.isInteger(index)) {
+        throw new MutationError("INVALID_ARGS", "args.index is required (non-negative integer)");
+      }
+      if (args["value"] === undefined || !Number.isFinite(value)) {
+        throw new MutationError("INVALID_ARGS", "args.value is required (number)");
+      }
+      mutated =
+        kind === "set_insert_volume"
+          ? setInsertVolume(project, index, value)
+          : setInsertPan(project, index, value);
     } else if (kind === "set_time_signature") {
       const num = Number(args["numerator"]);
       const denom = Number(args["denominator"]);

@@ -3619,3 +3619,94 @@ export function setChannelSamplePath(
   });
   return { ...project, events };
 }
+
+// --------------------------------------------------------------------------- //
+// setInsertVolume / setInsertPan — MixerParams records in the 0xE1 blob
+// --------------------------------------------------------------------------- //
+
+import { decodeMixerParams, mixerRecordBase } from "../model/mixer-insert.ts";
+
+const OP_MIXER_PARAMS_BLOB = 0xe1;
+const MIXER_PARAM_RECORD_SIZE = 12;
+const MIXER_PARAM_VOLUME = 192;
+const MIXER_PARAM_PAN = 193;
+/** Raw insert volume at FL's default fader (describe normalises by this). */
+const INSERT_VOLUME_UNITY = 12800;
+const INSERT_PAN_FULL = 6400;
+
+function countInserts(events: readonly FLPEvent[]): number {
+  let n = 0;
+  for (const ev of events) if (ev.kind === "u32" && ev.opcode === OP_INSERT_END) n++;
+  return n;
+}
+
+/**
+ * Set MixerParams record `(id, insert)` to `msg`. Replaces the record in
+ * place when present; otherwise appends one, copying the header bytes of
+ * an existing record so the new one matches the file's layout.
+ */
+export function upsertMixerParam(
+  project: FLPProject,
+  insertIndex: number,
+  id: number,
+  msg: number,
+): FLPProject {
+  const nInserts = countInserts(project.events);
+  if (!Number.isInteger(insertIndex) || insertIndex < 0 || insertIndex >= nInserts) {
+    throw new MutationError(
+      "EVENT_NOT_FOUND",
+      `no mixer insert with index=${insertIndex} (project has ${nInserts})`,
+    );
+  }
+  const at = project.events.findIndex((e) => e.kind === "blob" && e.opcode === OP_MIXER_PARAMS_BLOB);
+  const ev = project.events[at];
+  if (at < 0 || ev === undefined || ev.kind !== "blob") {
+    throw new MutationError("EVENT_NOT_FOUND", "project has no MixerParams (0xE1) event");
+  }
+  const channelData = mixerRecordBase(decodeMixerParams(ev.payload)) + (insertIndex << 6);
+  let payload = new Uint8Array(ev.payload);
+  let view = new DataView(payload.buffer);
+  let found = -1;
+  let template = -1;
+  for (let o = 0; o + MIXER_PARAM_RECORD_SIZE <= payload.byteLength; o += MIXER_PARAM_RECORD_SIZE) {
+    if (payload[o + 4] !== id) continue;
+    if (template < 0) template = o;
+    if (view.getUint16(o + 6, true) === channelData) {
+      found = o;
+      break;
+    }
+  }
+  if (found < 0) {
+    const grown = new Uint8Array(payload.byteLength + MIXER_PARAM_RECORD_SIZE);
+    grown.set(payload);
+    if (payload.byteLength >= MIXER_PARAM_RECORD_SIZE) {
+      const src = Math.max(template, 0);
+      grown.set(payload.slice(src, src + MIXER_PARAM_RECORD_SIZE), payload.byteLength);
+    }
+    found = payload.byteLength;
+    payload = grown;
+    view = new DataView(payload.buffer);
+    payload[found + 4] = id;
+    view.setUint16(found + 6, channelData, true);
+  }
+  view.setInt32(found + 8, msg, true);
+  const events = [...project.events];
+  events[at] = { kind: "blob", opcode: OP_MIXER_PARAMS_BLOB, payload };
+  return { ...project, events };
+}
+
+/** Insert fader. `value` as in describe: 1.0 = FL's default (raw 12800), range 0..1.25. */
+export function setInsertVolume(project: FLPProject, index: number, value: number): FLPProject {
+  if (!Number.isFinite(value) || value < 0 || value > 1.25) {
+    throw new MutationError("INVALID_ARGS", `insert volume must be in [0, 1.25], got ${value}`);
+  }
+  return upsertMixerParam(project, index, MIXER_PARAM_VOLUME, Math.round(value * INSERT_VOLUME_UNITY));
+}
+
+/** Insert pan, -1 (left) .. 1 (right). */
+export function setInsertPan(project: FLPProject, index: number, value: number): FLPProject {
+  if (!Number.isFinite(value) || value < -1 || value > 1) {
+    throw new MutationError("INVALID_ARGS", `insert pan must be in [-1, 1], got ${value}`);
+  }
+  return upsertMixerParam(project, index, MIXER_PARAM_PAN, Math.round(value * INSERT_PAN_FULL));
+}
