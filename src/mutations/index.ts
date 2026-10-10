@@ -14,6 +14,7 @@
 import type { FLPProject } from "../parser/flp-project.ts";
 import type { FLPEvent } from "../parser/event.ts";
 import { decodeNotes, decodeControllers, type Controller, type Note } from "../model/pattern.ts";
+import { clipRecordSize, clipRecordSizeForVersion } from "../model/arrangement.ts";
 
 export class MutationError extends Error {
   constructor(
@@ -1198,6 +1199,8 @@ function encodeClipRecord(
   length: number,
   trackRvidx: number,
   clipId: number,
+  channelItem = false,
+  recordSize = CLIP_RECORD_SIZE,
 ): Uint8Array {
   // 80-byte FL 21+/25 record. Verified against FL-saved fixture
   // `/tmp/fl_truth_8clips.flp` (8 pattern clips × 80 bytes = 640).
@@ -1218,7 +1221,7 @@ function encodeClipRecord(
   //   36-63 zero (28 bytes)
   //   64-71 scale (f64 1.0 → 0x3ff0000000000000 LE)
   //   72-79 zero (8 bytes)
-  const buf = new Uint8Array(CLIP_RECORD_SIZE);
+  const buf = new Uint8Array(Math.max(recordSize, CLIP_RECORD_SIZE));
   const view = new DataView(buf.buffer);
   view.setUint32(0, position, true);
   view.setUint16(4, PATTERN_BASE, true);
@@ -1234,9 +1237,19 @@ function encodeClipRecord(
   buf[23] = 128;
   buf[24] = buf[25] = buf[26] = buf[27] = 0xff;
   buf[28] = buf[29] = buf[30] = buf[31] = 0xff;
+  if (channelItem) {
+    // Channel clips (audio, automation): start/end offsets -1.0f and an f32
+    // 1.0 at byte 52, as FL 25/26 write them (survey of shipped projects).
+    view.setFloat32(24, -1, true);
+    view.setFloat32(28, -1, true);
+    view.setFloat32(52, 1, true);
+  }
   view.setUint32(32, clipId, true);
   view.setFloat64(64, 1.0, true);
-  return buf;
+  // FL 26's 88-byte record: u32 0xFFFFFFFF at 76, then 8 zero bytes.
+  if (recordSize >= 88) view.setUint32(76, 0xffffffff, true);
+  // Older layouts are prefixes of this one (FL 21-24: 60 bytes, pre-21: 32).
+  return recordSize < CLIP_RECORD_SIZE ? buf.slice(0, recordSize) : buf;
 }
 
 
@@ -1246,10 +1259,11 @@ function encodeClipRecord(
  * 1 to get the next available id.
  */
 function maxClipId(payload: Uint8Array): number {
-  if (payload.byteLength === 0 || payload.byteLength % CLIP_RECORD_SIZE !== 0) return 0;
+  const size = clipRecordSize(payload);
+  if (size < 36) return 0;
   const view = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
   let max = 0;
-  for (let p = 0; p + CLIP_RECORD_SIZE <= payload.byteLength; p += CLIP_RECORD_SIZE) {
+  for (let p = 0; p + size <= payload.byteLength; p += size) {
     const id = view.getUint32(p + 32, true);
     if (id > max) max = id;
   }
@@ -1323,12 +1337,18 @@ export function addClip(
     }
   }
   const nextClipId = maxId + 1;
+  const lastBlob = lastBlobIdx >= 0 ? events[lastBlobIdx] : undefined;
+  const recordSize =
+    (lastBlob?.kind === "blob" ? clipRecordSize(lastBlob.payload) : 0) ||
+    (clipRecordSizeForVersion(project.metadata) ?? CLIP_RECORD_SIZE);
   const newRecord = encodeClipRecord(
     placement.position_ticks,
     itemIndex,
     placement.length_ticks,
     trackRvidx,
     nextClipId,
+    placement.kind === "channel",
+    recordSize,
   );
 
   if (lastBlobIdx === -1) {
@@ -1397,14 +1417,7 @@ export function removeClip(
   for (let i = openIdx + 1; i < endIdx; i++) {
     const ev = events[i]!;
     if (ev.kind !== "blob" || ev.opcode !== OP_PLAYLIST) continue;
-    const recordSize =
-      ev.payload.byteLength % 80 === 0
-        ? 80
-        : ev.payload.byteLength % 60 === 0
-          ? 60
-          : ev.payload.byteLength % 32 === 0
-            ? 32
-            : 0;
+    const recordSize = clipRecordSize(ev.payload);
     if (recordSize === 0) continue;
     const view = new DataView(
       ev.payload.buffer,
@@ -1477,14 +1490,7 @@ export function moveClip(
   for (let i = openIdx + 1; i < endIdx; i++) {
     const ev = events[i]!;
     if (ev.kind !== "blob" || ev.opcode !== OP_PLAYLIST) continue;
-    const recordSize =
-      ev.payload.byteLength % 80 === 0
-        ? 80
-        : ev.payload.byteLength % 60 === 0
-          ? 60
-          : ev.payload.byteLength % 32 === 0
-            ? 32
-            : 0;
+    const recordSize = clipRecordSize(ev.payload);
     if (recordSize === 0) continue;
     const newPayload = new Uint8Array(ev.payload);
     const view = new DataView(newPayload.buffer, newPayload.byteOffset, newPayload.byteLength);
@@ -1516,7 +1522,7 @@ export function moveClip(
 // helpers
 // --------------------------------------------------------------------------- //
 
-function encodeUtf16LeNullTerminated(s: string): Uint8Array {
+export function encodeUtf16LeNullTerminated(s: string): Uint8Array {
   const out = new Uint8Array((s.length + 1) * 2);
   const view = new DataView(out.buffer);
   for (let i = 0; i < s.length; i++) {

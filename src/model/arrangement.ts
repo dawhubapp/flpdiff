@@ -35,15 +35,15 @@ export type Clip = {
 /**
  * Decode arrangement clips from a `0xE9` payload.
  *
- * Three record sizes coexist in the wild:
- *   80 — FL 25.x (current)
+ * Four record sizes coexist in the wild:
+ *   88 — FL 26 (the 80-byte layout, u32 0xFFFFFFFF at 76, 8 zero bytes)
+ *   80 — FL 25.x
  *   60 — FL 21.0 – 24.x
  *   32 — pre-FL-21
  *
- * Sizes 60 and 80 are co-divisible at multiples of 240, so for
- * unambiguous detection callers pass the FL major version via
- * `preferredRecordSize`. Without it we try 80 first (covers FL 25.x
- * truth-saved fixtures), then 60, then 32.
+ * Lengths often divide by more than one size, so `clipRecordSize` checks
+ * the pattern base every record carries; `preferredRecordSize` (from the
+ * FL version) is tried first.
  *
  * Returns an empty array for malformed payloads.
  */
@@ -59,22 +59,28 @@ function recordsValid(payload: Uint8Array, size: number): boolean {
   return true;
 }
 
-export function decodeClips(payload: Uint8Array, preferredRecordSize?: number): Clip[] {
+/** Clip record size FL writes for this project version (undefined when unknown). */
+export function clipRecordSizeForVersion(meta: { version?: { major: number } } | undefined): number | undefined {
+  const v = meta?.version;
+  if (!v) return undefined;
+  if (v.major >= 26) return 88;
+  if (v.major >= 25) return 80;
+  if (v.major >= 21) return 60;
+  return 32;
+}
+
+/** Record size of a `0xE9` payload, or 0 when no size fits. */
+export function clipRecordSize(payload: Uint8Array, preferredRecordSize?: number): number {
   // The record contents decide: FL 20.99 saves FL 21-format 60-byte records,
   // and payload lengths often divide by more than one size.
-  const candidates = [preferredRecordSize, 80, 60, 32].filter((s): s is number => s !== undefined);
-  let recordSize = candidates.find((s) => recordsValid(payload, s)) ?? 0;
-  if (recordSize === 0) {
-    if (preferredRecordSize !== undefined && payload.byteLength % preferredRecordSize === 0) {
-      recordSize = preferredRecordSize;
-    } else if (payload.byteLength % 80 === 0) {
-      recordSize = 80;
-    } else if (payload.byteLength % 60 === 0) {
-      recordSize = 60;
-    } else if (payload.byteLength % 32 === 0) {
-      recordSize = 32;
-    }
-  }
+  const sizes = [preferredRecordSize, 88, 80, 60, 32].filter((s): s is number => s !== undefined);
+  const valid = sizes.find((s) => recordsValid(payload, s));
+  if (valid !== undefined) return valid;
+  return sizes.find((s) => payload.byteLength > 0 && payload.byteLength % s === 0) ?? 0;
+}
+
+export function decodeClips(payload: Uint8Array, preferredRecordSize?: number): Clip[] {
+  const recordSize = clipRecordSize(payload, preferredRecordSize);
   if (recordSize === 0 || payload.byteLength === 0) return [];
   const out: Clip[] = [];
   const view = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
