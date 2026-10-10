@@ -43,6 +43,8 @@ const OP_CHANNEL_ZIPPED = 0x0f;
  * channel feeds into; `-1` means unrouted / default.
  */
 const OP_CHANNEL_ROUTED_TO = 0x16;
+/** FL 25+ channel → mixer insert (u16). FL 26 routes by this, not 0x16. */
+const OP_CHANNEL_INSERT = 0x68;
 /**
  * Channel automation keyframe stream. Decoded by
  * `decodeAutomationPoints` for automation-kind channels.
@@ -462,12 +464,15 @@ export function buildChannels(
    * instrument.
    */
   const sawPluginEvent = new Set<number>();
+  /** True once the current channel carried 0x68, which then wins over a stale 0x16. */
+  let sawChannelInsert = false;
 
   for (const ev of events) {
     if (ev.opcode === OP_NEW_CHANNEL && ev.kind === "u16") {
       current = { iid: ev.value, kind: "unknown" };
       channels.push(current);
       scope = "channel";
+      sawChannelInsert = false;
       continue;
     }
     if (ev.opcode === OP_NEW_SLOT) {
@@ -509,7 +514,12 @@ export function buildChannels(
       current.zipped = ev.value !== 0;
       continue;
     }
-    if (ev.opcode === OP_CHANNEL_ROUTED_TO && ev.kind === "u8" && current.targetInsert === undefined) {
+    if (ev.opcode === OP_CHANNEL_INSERT && ev.kind === "u16") {
+      current.targetInsert = ev.value === 0xffff ? -1 : ev.value;
+      sawChannelInsert = true;
+      continue;
+    }
+    if (ev.opcode === OP_CHANNEL_ROUTED_TO && ev.kind === "u8" && !sawChannelInsert && current.targetInsert === undefined) {
       // The event is BYTE-range u8; treat as signed int8. 0xFF → -1 (unrouted).
       current.targetInsert = ev.value > 127 ? ev.value - 256 : ev.value;
       continue;
@@ -888,7 +898,7 @@ export function buildMixerInserts(
   // tail we don't model).
   const recordLayout = mixerRecordLayout(mixerParamsRecords);
   for (const rec of mixerParamsRecords) {
-    const route = routeRecord(rec, recordLayout);
+    const route = routeRecord(rec, recordLayout, inserts.length);
     if (route) {
       // FL (≤ 24.1) keeps level records for destinations it doesn't route to; only routed ones count.
       const src = inserts[route.src];
@@ -897,7 +907,7 @@ export function buildMixerInserts(
       }
       continue;
     }
-    const ins = inserts[recordInsert(rec, recordLayout)];
+    const ins = inserts[recordInsert(rec, recordLayout, inserts.length)];
     if (!ins) continue;
     const slotIdx = recordSlot(rec);
     if (rec.id === MP_INSERT_VOLUME) ins.volume = rec.msg;

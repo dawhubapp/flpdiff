@@ -39,6 +39,7 @@ const OP_CHANNEL_COLOR = 0x80; // u32 RGBA in channel scope (shared with plugin 
 const OP_INSERT_COLOR = 0x95; // u32 RGBA in mixer-insert scope
 const OP_PATTERN_COLOR = 0x96; // u32 RGBA in pattern scope
 const OP_CHANNEL_ROUTED_TO = 0x16; // u8 (signed int8) in channel scope; -1 = unrouted
+const OP_CHANNEL_INSERT = 0x68; // u16 in channel scope: FL 25+ channel → mixer insert
 const OP_ARRANGEMENT_NEW = 0x63; // u16 arrangement id (opens arrangement scope)
 const OP_ARRANGEMENT_NAME = 0xf1; // UTF-16LE arrangement name
 const OP_TRACK_DATA = 0xee; // 70-byte blob; one per track in arrangement
@@ -644,18 +645,29 @@ export function setChannelRouting(
     }
   }
 
+  // FL 25+ routes by 0x68 (u16); 0x16 is the legacy field. Keep whichever
+  // exists in sync; a channel with neither gets the field its FL version reads.
+  let wrote = false;
   for (let i = openIndex + 1; i < endIndex; i++) {
     const ev = events[i]!;
     if (ev.kind === "u8" && ev.opcode === OP_CHANNEL_ROUTED_TO) {
       events[i] = { kind: "u8", opcode: OP_CHANNEL_ROUTED_TO, value: encoded };
-      return { ...project, events };
+      wrote = true;
+    } else if (ev.kind === "u16" && ev.opcode === OP_CHANNEL_INSERT) {
+      events[i] = { kind: "u16", opcode: OP_CHANNEL_INSERT, value: targetInsert < 0 ? 0xffff : targetInsert };
+      wrote = true;
     }
   }
-  events.splice(openIndex + 1, 0, {
-    kind: "u8",
-    opcode: OP_CHANNEL_ROUTED_TO,
-    value: encoded,
-  });
+  if (!wrote) {
+    const modern = (project.metadata.version?.major ?? 0) >= 21;
+    events.splice(
+      openIndex + 1,
+      0,
+      modern
+        ? { kind: "u16", opcode: OP_CHANNEL_INSERT, value: targetInsert < 0 ? 0xffff : targetInsert }
+        : { kind: "u8", opcode: OP_CHANNEL_ROUTED_TO, value: encoded },
+    );
+  }
   return { ...project, events };
 }
 
@@ -3669,7 +3681,7 @@ export function upsertMixerParam(
   if (at < 0 || ev === undefined || ev.kind !== "blob") {
     throw new MutationError("EVENT_NOT_FOUND", "project has no MixerParams (0xE1) event");
   }
-  const channelData = insertChannelData(insertIndex, mixerRecordLayout(decodeMixerParams(ev.payload)));
+  const channelData = insertChannelData(insertIndex, mixerRecordLayout(decodeMixerParams(ev.payload)), nInserts);
   let payload = new Uint8Array(ev.payload);
   let view = new DataView(payload.buffer);
   let found = -1;
@@ -3821,23 +3833,36 @@ function writeRouteLevels(project: FLPProject, src: number, routes: readonly Ins
   }
   const records = decodeMixerParams(ev.payload);
   const layout = mixerRecordLayout(records);
+  const nInserts = countInserts(project.events);
   const modern = layout.base >= 0x7000;
   const kept: Uint8Array[] = [];
   let template: Uint8Array | undefined;
   records.forEach((rec, k) => {
     const bytes = ev.payload.slice(k * MIXER_PARAM_RECORD_SIZE, (k + 1) * MIXER_PARAM_RECORD_SIZE);
     if (template === undefined && rec.id === MIXER_PARAM_VOLUME) template = bytes;
-    if (routeRecord(rec, layout)?.src !== src) kept.push(bytes);
+    if (routeRecord(rec, layout, nInserts)?.src !== src) kept.push(bytes);
   });
-  for (const r of levelled) {
+  // FL writes records grouped by channel_data; route records follow their
+  // group's parameter records. Records appended elsewhere are ignored.
+  const cd = insertChannelData(src, layout, nInserts);
+  const cdOf = (b: Uint8Array) => b[6]! | (b[7]! << 8);
+  let insertAt = kept.length;
+  for (let k = kept.length - 1; k >= 0; k--) {
+    if (cdOf(kept[k]!) === cd) {
+      insertAt = k + 1;
+      break;
+    }
+  }
+  const fresh = levelled.map((r) => {
     const rec = new Uint8Array(template ?? new Uint8Array(MIXER_PARAM_RECORD_SIZE));
     const view = new DataView(rec.buffer);
     rec[4] = modern ? r.to : 64 + r.to;
     if (modern) rec[5] = ROUTE_RECORD_KIND;
-    view.setUint16(6, layout.base + (src << 6), true);
+    view.setUint16(6, cd, true);
     view.setInt32(8, Math.round(r.level! * INSERT_VOLUME_UNITY), true);
-    kept.push(rec);
-  }
+    return rec;
+  });
+  kept.splice(insertAt, 0, ...fresh);
   const payload = new Uint8Array(kept.length * MIXER_PARAM_RECORD_SIZE);
   kept.forEach((b, k) => payload.set(b, k * MIXER_PARAM_RECORD_SIZE));
   const events = [...project.events];

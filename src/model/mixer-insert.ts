@@ -130,45 +130,45 @@ export function decodeMixerParams(payload: Uint8Array): MixerParamRecord[] {
 const MP_INSERT_VOLUME_ID = 192;
 
 /**
- * Where an FL version puts each insert's MixerParams records (`channel_data`
- * values, slot bits cleared). Inserts 1…N run from `base` in steps of 0x40;
- * the master comes after them at `master`.
+ * Where a file puts each insert's MixerParams records (`channel_data`
+ * values, slot bits cleared). Insert k sits at `base + (k << 6)`:
  *
- *   FL ≤ 24.1: base 0x2000, master 0x3F80 (127 positions)
- *   FL ≥ 24.2: base 0x7000, master 0xED40 (inserts past 63 run into 0x8000+)
+ *   FL ≤ 24.1: base 0x2000, all 127 inserts sequential (0x2000..0x3F80)
+ *   FL ≥ 24.2: base 0x7000, sequential except the last insert block, which
+ *              sits at `last` (0xED40); inserts past 63 run into 0x8000+
  *
- * Render-verified on FL 26: the 0x7000 record drives insert 1, and 0x3F80 in
- * an FL 21 song drives the master.
+ * Render-verified on FL 26 (2026-10-10): with a kick channel routed to
+ * insert 3 (0x68), the 0x70C0 record turned it down and 0x7080 didn't;
+ * 0x7000 (master) and 0xED40 (last block, on the output path) did too.
  */
-export type MixerRecordLayout = { base: number; master: number };
+export type MixerRecordLayout = { base: number; last?: number };
 
 /** Layout of a file without volume records (old FL): FL 21 numbering. */
-const FL21_LAYOUT: MixerRecordLayout = { base: 0x2000, master: 0x3f80 };
+const FL21_LAYOUT: MixerRecordLayout = { base: 0x2000 };
 
-/** Infer the layout from the insert-volume records: lowest = insert 1, highest = master. */
+/** Infer the layout from the insert-volume records. */
 export function mixerRecordLayout(records: readonly MixerParamRecord[]): MixerRecordLayout {
-  let lo = Number.POSITIVE_INFINITY;
-  let hi = Number.NEGATIVE_INFINITY;
-  for (const r of records) {
-    if (r.id !== MP_INSERT_VOLUME_ID) continue;
-    const cd = r.channelData & ~0x3f;
-    if (cd < lo) lo = cd;
-    if (cd > hi) hi = cd;
-  }
-  if (!Number.isFinite(lo) || lo === hi) return FL21_LAYOUT;
-  return { base: lo, master: hi };
+  const cds = [
+    ...new Set(records.filter((r) => r.id === MP_INSERT_VOLUME_ID).map((r) => r.channelData & ~0x3f)),
+  ].sort((a, b) => a - b);
+  if (cds.length === 0) return FL21_LAYOUT;
+  const base = cds[0]!;
+  const top = cds[cds.length - 1]!;
+  // A top record that breaks the 0x40 sequence is FL 24.2+'s special last block.
+  return top !== base + (cds.length - 1) * 0x40 ? { base, last: top } : { base };
 }
 
 /** Insert index a record addresses (0 = master). May be out of range for FL's latent inserts. */
-export function recordInsert(rec: MixerParamRecord, layout: MixerRecordLayout): number {
+export function recordInsert(rec: MixerParamRecord, layout: MixerRecordLayout, insertCount: number): number {
   const cd = rec.channelData & ~0x3f;
-  if (cd === layout.master) return 0;
-  return 1 + ((cd - layout.base) >> 6);
+  if (layout.last !== undefined && cd === layout.last) return insertCount - 1;
+  return (cd - layout.base) >> 6;
 }
 
 /** `channel_data` (slot 0) addressing insert `index` (0 = master). */
-export function insertChannelData(index: number, layout: MixerRecordLayout): number {
-  return index === 0 ? layout.master : layout.base + ((index - 1) << 6);
+export function insertChannelData(index: number, layout: MixerRecordLayout, insertCount: number): number {
+  if (layout.last !== undefined && index === insertCount - 1) return layout.last;
+  return layout.base + (index << 6);
 }
 
 /** Byte-5 kind of FL ≥ 24.2 route-level records. */
@@ -179,8 +179,7 @@ const LEGACY_ROUTE_ID_END = 192;
 
 /**
  * Source/destination of a route-level record, or `undefined` for other
- * records. Route records count the source from the master (offset 0 =
- * master), unlike insert parameters (see `recordInsert`).
+ * records. The source is addressed like any insert record (`recordInsert`).
  *   FL ≥ 24.2: byte 5 = 0x20, id = destination.
  *   FL ≤ 24.1: id = 64 + destination.
  * Verified against FL 26's own re-save of an FL 24.1 project (2026-10-10).
@@ -188,8 +187,9 @@ const LEGACY_ROUTE_ID_END = 192;
 export function routeRecord(
   rec: MixerParamRecord,
   layout: MixerRecordLayout,
+  insertCount: number,
 ): { src: number; dst: number } | undefined {
-  const src = ((rec.channelData & ~0x3f) - layout.base) >> 6;
+  const src = recordInsert(rec, layout, insertCount);
   if (rec.kind === ROUTE_RECORD_KIND) return { src, dst: rec.id };
   if (rec.id >= LEGACY_ROUTE_ID_BASE && rec.id < LEGACY_ROUTE_ID_END) {
     return { src, dst: rec.id - LEGACY_ROUTE_ID_BASE };

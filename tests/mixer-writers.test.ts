@@ -5,6 +5,7 @@ import { join } from "node:path";
 import {
   MutationError,
   insertVolumeFromDb,
+  setChannelRouting,
   setInsertPan,
   setInsertRoutes,
   setInsertVolume,
@@ -65,7 +66,7 @@ describe("insert volume/pan writers", () => {
     const v = new DataView(ev.payload.buffer, ev.payload.byteOffset, ev.payload.byteLength);
     const kept: number[] = [];
     for (let o = 0; o + 12 <= ev.payload.byteLength; o += 12) {
-      const isInsert3Volume = ev.payload[o + 4] === 192 && v.getUint16(o + 6, true) === 0x7000 + (2 << 6);
+      const isInsert3Volume = ev.payload[o + 4] === 192 && v.getUint16(o + 6, true) === 0x7000 + (3 << 6);
       if (!isInsert3Volume) kept.push(o);
     }
     const payload = new Uint8Array(kept.length * 12);
@@ -175,5 +176,46 @@ describe("send levels", () => {
   test("rejects send levels outside FL's range", () => {
     expect(() => setInsertRoutes(base(), 3, [{ to: 0, level: 1.5 }])).toThrow(MutationError);
     expect(() => setInsertRoutes(base(), 3, [{ to: 0, level: -0.1 }])).toThrow(MutationError);
+  });
+});
+
+test("route records go right after their channel_data group, like FL writes them", () => {
+  const out = setInsertRoutes(base(), 3, [{ to: 0 }, { to: 12, level: 0.25 }]);
+  const ev = out.events.find((e) => e.kind === "blob" && e.opcode === 0xe1)!;
+  if (ev.kind !== "blob") throw new Error("no 0xE1");
+  const v = new DataView(ev.payload.buffer, ev.payload.byteOffset, ev.payload.byteLength);
+  const n = ev.payload.byteLength / 12;
+  const cdAt = (k: number) => v.getUint16(k * 12 + 6, true);
+  const route = [...Array(n).keys()].find((k) => ev.payload[k * 12 + 5] === 0x20)!;
+  expect(cdAt(route)).toBe(0x7000 + (3 << 6));
+  expect(cdAt(route - 1)).toBe(0x7000 + (3 << 6)); // preceded by that group's own records
+  expect(ev.payload[(route - 1) * 12 + 4]).toBe(226);
+});
+
+describe("channel → insert routing (0x68)", () => {
+  // FL 25+ keeps a channel's mixer insert in 0x68 (u16); the legacy 0x16 is
+  // ignored by FL 26 (render check 2026-10-10: a kick with 0x16 = 1 and
+  // 0x68 = 0 played on the master).
+  const channel68 = (p: FLPProject, iid: number) => {
+    let cur = -1;
+    for (const e of p.events) {
+      if (e.kind === "u16" && e.opcode === 0x40) cur = e.value;
+      if (cur === iid && e.kind === "u16" && e.opcode === 0x68) return e.value;
+    }
+    return undefined;
+  };
+
+  test("set_channel_routing writes 0x68 on FL 25 projects and describe reads it", () => {
+    const out = reparse(setChannelRouting(base(), 0, 3));
+    expect(channel68(out, 0)).toBe(3);
+    expect(out.channels.find((c) => c.iid === 0)?.targetInsert).toBe(3);
+  });
+
+  test("describe reports 0x68 even when a stale 0x16 disagrees", () => {
+    const p = setChannelRouting(base(), 0, 5);
+    const at = p.events.findIndex((e) => e.kind === "u16" && e.opcode === 0x40 && e.value === 0);
+    const events = [...p.events];
+    events.splice(at + 1, 0, { kind: "u8", opcode: 0x16, value: 7 }); // stale legacy routing
+    expect(reparse({ ...p, events }).channels.find((c) => c.iid === 0)?.targetInsert).toBe(5);
   });
 });

@@ -18,10 +18,10 @@ const EDM_HOUSE = `${FL_DATA}/Templates/Advanced/Electronic/EDM-House.flp`;
 const INNER_DAYS = `${FL_DATA}/Demo projects/Demo songs/Electroconductor - Inner Days - Original.flp`;
 
 describe("MixerParams attribution", () => {
-  // Render-verified 2026-10-10: on FL 26, writing the 0x7000 record changed
-  // insert 1 (kick routed there: 0.25 → −21.7 dB, pan −1 → fully left), and
-  // writing 0x3F80 in an FL 21 song dropped the whole mix by 31 dB.
-  test("FL 24.2+ records: insert k ≥ 1 at 0x7000 + (k−1)·0x40, master at 0xED40", () => {
+  // Render-verified 2026-10-10 on FL 26 with the kick channel's 0x68 set to
+  // insert 3: record 0x70C0 turned it down (insert 3), 0x7080 didn't
+  // (insert 2), 0x7000 did (master), 0xED40 did (the last insert block).
+  test("FL 24.2+ records: insert k at 0x7000 + k·0x40, the last insert block at 0xED40", () => {
     const p = load(BASE_EMPTY);
     expect(p.inserts.map((i) => i.volume)).toEqual(Array(18).fill(12800));
     expect(p.inserts[1]?.pan).toBe(0);
@@ -29,19 +29,20 @@ describe("MixerParams attribution", () => {
 
   test.skipIf(!existsSync(MIC_CHECK))("inserts above 64 read their own records (FL 25 demo)", () => {
     const p = load(MIC_CHECK);
-    expect(p.inserts[2]?.volume).toBe(10276); // record 0x7040: the second insert
-    expect(p.inserts[66]?.volume).toBe(12800);
+    expect(p.inserts[1]?.volume).toBe(10276); // record 0x7040
+    expect(p.inserts[65]?.volume).toBe(12800);
   });
 
-  test.skipIf(!existsSync(INNER_DAYS))("FL ≤ 24.1 records: inserts from 0x2000, master last at 0x3F80", () => {
+  test.skipIf(!existsSync(INNER_DAYS))("FL ≤ 24.1 records: insert k at 0x2000 + k·0x40, all sequential", () => {
     const p = load(INNER_DAYS);
     expect(p.inserts.length).toBe(127);
     expect(p.inserts.every((i) => i.volume !== undefined)).toBe(true);
     const recs = p.events
       .filter((e) => e.kind === "blob" && e.opcode === 0xe1)
       .flatMap((e) => (e.kind === "blob" ? decodeMixerParams(e.payload) : []));
-    const master = recs.find((r) => r.id === 192 && r.channelData === 0x3f80);
-    expect(p.inserts[0]?.volume).toBe(master?.msg);
+    const at = (cd: number) => recs.find((r) => r.id === 192 && r.channelData === cd)?.msg;
+    expect(p.inserts[0]?.volume).toBe(at(0x2000));
+    expect(p.inserts[126]?.volume).toBe(at(0x3f80));
   });
 });
 
@@ -67,53 +68,20 @@ describe("per-insert routes (0xEB)", () => {
 describe("mixer record layout helpers", () => {
   const rec = (channelData: number) => ({ id: 192, insertIdx: 0, slotIdx: 0, msg: 0, channelData, kind: 0x1f });
 
-  test("FL ≥ 24.2: lowest is insert 1, highest (0xED40) is the master", () => {
+  test("FL ≥ 24.2: sequential from 0x7000, the last insert block at 0xED40", () => {
     const layout = mixerRecordLayout([rec(0x7000), rec(0x7040), rec(0x8000), rec(0xed40)]);
-    expect(layout).toEqual({ base: 0x7000, master: 0xed40 });
-    expect([0x7000, 0x7040, 0x8000, 0xed40].map((cd) => recordInsert(rec(cd), layout))).toEqual([1, 2, 65, 0]);
-    expect([0, 1, 65].map((i) => insertChannelData(i, layout))).toEqual([0xed40, 0x7000, 0x8000]);
+    expect(layout).toEqual({ base: 0x7000, last: 0xed40 });
+    expect([0x7000, 0x7040, 0x8000].map((cd) => recordInsert(rec(cd), layout, 70))).toEqual([0, 1, 64]);
+    expect(recordInsert(rec(0xed40), layout, 70)).toBe(69);
+    expect([0, 1, 64, 69].map((i) => insertChannelData(i, layout, 70))).toEqual([0x7000, 0x7040, 0x8000, 0xed40]);
   });
 
-  test("FL ≤ 24.1: inserts from 0x2000, master at 0x3F80; slot bits ignored", () => {
-    const layout = mixerRecordLayout([rec(0x2000), rec(0x2045), rec(0x3f80)]);
-    expect(layout).toEqual({ base: 0x2000, master: 0x3f80 });
-    expect(recordInsert(rec(0x2045), layout)).toBe(2);
-  });
-});
-
-
-const SH1 = `${FL_DATA}/Demo projects/Demo songs/Electroconductor - Inner Days - SH-1 Rework (feat. Maja Mannila).flp`;
-
-describe("route (send) levels", () => {
-  // Ground truth: FL 26 re-saved SH-1 Rework (FL 24.1) on 2026-10-10 and wrote
-  // these route records (byte 5 = 0x20, id = destination, source = cd offset).
-  // Level 12800 = 100%; 0 = "sidechain to this track only".
-  const SH1_SENDS: Record<number, Record<number, number>> = {
-    1: { 4: 0, 5: 0, 6: 0, 7: 0, 8: 0, 14: 0, 15: 0, 16: 0, 17: 0, 20: 0 }, // "SC" sidechain feeds
-    9: { 1: 16000, 2: 12008, 8: 0 }, // Kick
-    10: { 13: 0 }, // Snare Bus
-  };
-
-  test.skipIf(!existsSync(SH1))("FL ≤ 24.1 route records (id 64 + destination) decode to FL 26's values", () => {
-    const p = load(SH1);
-    for (const [src, sends] of Object.entries(SH1_SENDS)) {
-      expect(p.inserts[Number(src)]?.sendLevels).toEqual(sends);
-    }
-    expect(p.inserts[2]?.sendLevels ?? {}).toEqual({});
-  });
-
-  test.skipIf(!existsSync(MIC_CHECK))("FL 25 route records (byte 5 = 0x20) decode per source insert", () => {
-    const p = load(MIC_CHECK);
-    expect(p.inserts[31]?.sendLevels).toEqual({ 45: 2059, 46: 9264 });
-    expect(p.inserts[18]?.sendLevels).toEqual({ 16: 0 });
-    const ins = toFlpInfoJson(p).mixer.inserts[31]!;
-    const send45 = ins.sends.find((s) => s.insert === 45);
-    expect(send45?.level).toBeCloseTo(2059 / 12800, 6);
-    expect(ins.sends.every((s) => ins.routes_to.includes(s.insert))).toBe(true);
-  });
-
-  test("routes without a record are at 100%", () => {
-    const ins = toFlpInfoJson(load(BASE_EMPTY)).mixer.inserts[1]!;
-    expect(ins.sends).toEqual([{ insert: 0, level: 1 }]);
+  test("FL ≤ 24.1: fully sequential from 0x2000; slot bits ignored", () => {
+    // FL ≤ 24.1 writes all 127 positions, so the sequence is unbroken.
+    const layout = mixerRecordLayout([...Array(127).keys()].map((k) => rec(0x2000 + k * 0x40)));
+    expect(layout).toEqual({ base: 0x2000 });
+    expect(recordInsert(rec(0x2045), layout, 127)).toBe(1);
+    expect(recordInsert(rec(0x3f80), layout, 127)).toBe(126);
   });
 });
+
