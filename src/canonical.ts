@@ -215,13 +215,17 @@ function emitPattern(lines: string[], p: PatternJson): void {
  * 25 emits by default. An insert counts as "interesting" if anything
  * other than index is set to a non-default value.
  */
+/** FL's default insert fader: volume 100% (raw 12800), centred pan, no stereo change. */
+const nonDefault = (value: number | null, fallback: number): number | null =>
+  value === null || value === fallback ? null : value;
+
 function isInterestingInsert(ins: InsertJson): boolean {
   return !(
     !ins.name &&
     ins.color === null &&
-    ins.volume === null &&
-    ins.pan === null &&
-    ins.stereo_separation === null &&
+    nonDefault(ins.volume, 1) === null &&
+    nonDefault(ins.pan, 0) === null &&
+    nonDefault(ins.stereo_separation, 0) === null &&
     ins.enabled &&
     !ins.locked &&
     ins.routes_to.length === 0 &&
@@ -235,9 +239,9 @@ function emitMixerInsert(lines: string[], ins: InsertJson): void {
   lines.push(`### insert ${ins.index}`);
   emitKv(lines, "name", ins.name);
   emitKv(lines, "color", fmtColor(ins.color));
-  emitKv(lines, "volume", fmtFloat(ins.volume));
-  emitKv(lines, "pan", fmtFloat(ins.pan));
-  emitKv(lines, "stereo_separation", fmtFloat(ins.stereo_separation));
+  emitKv(lines, "volume", fmtFloat(nonDefault(ins.volume, 1)));
+  emitKv(lines, "pan", fmtFloat(nonDefault(ins.pan, 0)));
+  emitKv(lines, "stereo_separation", fmtFloat(nonDefault(ins.stereo_separation, 0)));
   if (!ins.enabled) lines.push("enabled: false");
   if (ins.locked) lines.push("locked: true");
   if (ins.routes_to.length > 0) {

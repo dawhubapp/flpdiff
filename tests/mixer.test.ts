@@ -135,7 +135,9 @@ describe("MixerParams blob (opcode 0xE1) — raw record decoder", () => {
     view.setUint16(6, (3 << 6) | 5, true); // insert 3, slot 5
     view.setInt32(8, 9500, true);
 
-    expect(decodeMixerParams(buf)).toEqual([{ id: 192, insertIdx: 3, slotIdx: 5, msg: 9500 }]);
+    expect(decodeMixerParams(buf)).toEqual([
+      { id: 192, insertIdx: 3, slotIdx: 5, msg: 9500, channelData: (3 << 6) | 5 },
+    ]);
   });
 });
 

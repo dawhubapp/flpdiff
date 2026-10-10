@@ -103,9 +103,12 @@ export type InsertFlags = {
  */
 export type MixerParamRecord = {
   id: number;
+  /** `(channel_data >> 6) & 0x7f` — the FL 20/21 insert field. Prefer `recordInsert`. */
   insertIdx: number;
   slotIdx: number;
   msg: number;
+  /** Raw `channel_data` (u16). FL 20/21 count inserts from 0x2000, FL 25 from 0x7000. */
+  channelData: number;
 };
 
 export function decodeMixerParams(payload: Uint8Array): MixerParamRecord[] {
@@ -116,9 +119,39 @@ export function decodeMixerParams(payload: Uint8Array): MixerParamRecord[] {
     const id = view.getUint8(p + 4);
     const cd = view.getUint16(p + 6, true);
     const msg = view.getInt32(p + 8, true);
-    out.push({ id, insertIdx: (cd >> 6) & 0x7f, slotIdx: cd & 0x3f, msg });
+    out.push({ id, insertIdx: (cd >> 6) & 0x7f, slotIdx: cd & 0x3f, msg, channelData: cd });
   }
   return out;
+}
+
+/** MixerParams record id for an insert's volume fader. */
+const MP_INSERT_VOLUME_ID = 192;
+/** Layout FL 20/21 use when a file has no volume records to infer the base from. */
+const FL21_RECORD_BASE = 0x2000;
+
+/**
+ * `channel_data` of the master insert's records. FL numbers insert k as
+ * `base + (k << 6) + slot`; the base is 0x2000 on FL 20/21 and 0x7000 on
+ * FL 25 (where inserts past 63 run into 0x8000+, so the old 7-bit mask
+ * misattributes them). Every insert has a volume record, and the master's
+ * is the smallest.
+ */
+export function mixerRecordBase(records: readonly MixerParamRecord[]): number {
+  let base = Number.POSITIVE_INFINITY;
+  for (const r of records) {
+    if (r.id === MP_INSERT_VOLUME_ID && r.channelData < base) base = r.channelData;
+  }
+  return Number.isFinite(base) ? base & ~0x3f : FL21_RECORD_BASE;
+}
+
+/** Insert index a record addresses (0 = master). May be out of range for FL's latent inserts. */
+export function recordInsert(rec: MixerParamRecord, base: number): number {
+  return (rec.channelData - base) >> 6;
+}
+
+/** Slot index a record addresses (0..63). */
+export function recordSlot(rec: MixerParamRecord): number {
+  return rec.channelData & 0x3f;
 }
 
 /**

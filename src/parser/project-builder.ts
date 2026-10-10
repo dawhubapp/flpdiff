@@ -10,6 +10,9 @@ import {
   decodeInsertFlags,
   decodeInsertRouting,
   decodeMixerParams,
+  mixerRecordBase,
+  recordInsert,
+  recordSlot,
 } from "../model/mixer-insert.ts";
 import { type Pattern, decodeNotes, decodeControllers } from "../model/pattern.ts";
 import { type Arrangement, type Track, type TimeMarker, decodeClips, decodeTimeMarkerPosition, decodeTrackData } from "../model/arrangement.ts";
@@ -864,22 +867,24 @@ export function buildMixerInserts(
   //
   // Insert mapping: our `inserts` array order is 0 = master, then
   // visible inserts in the order their 0x93 events fired. FL's
-  // `insertIdx` in the channel_data field tracks the SAME
-  // enumeration; records whose insertIdx falls outside
+  // channel_data counts the SAME enumeration from a per-version base
+  // (see `mixerRecordBase`); records whose insert falls outside
   // `[0, inserts.length)` are silently dropped (they target insert
   // slots FL allocated but didn't surface via 0x93 — the sparse
   // tail we don't model).
+  const recordBase = mixerRecordBase(mixerParamsRecords);
   for (const rec of mixerParamsRecords) {
-    const ins = inserts[rec.insertIdx];
+    const ins = inserts[recordInsert(rec, recordBase)];
     if (!ins) continue;
+    const slotIdx = recordSlot(rec);
     if (rec.id === MP_INSERT_VOLUME) ins.volume = rec.msg;
     else if (rec.id === MP_INSERT_PAN) ins.pan = rec.msg;
     else if (rec.id === MP_INSERT_STEREO_SEP) ins.stereoSeparation = rec.msg;
     else if (rec.id === MP_SLOT_ENABLED) {
-      const slot = ins.slots[rec.slotIdx];
+      const slot = ins.slots[slotIdx];
       if (slot) slot.enabled = rec.msg !== 0;
     } else if (rec.id === MP_SLOT_MIX) {
-      const slot = ins.slots[rec.slotIdx];
+      const slot = ins.slots[slotIdx];
       if (slot) slot.mix = rec.msg;
     }
   }

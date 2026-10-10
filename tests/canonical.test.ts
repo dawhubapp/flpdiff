@@ -1,4 +1,5 @@
 import { test, expect, describe } from "bun:test";
+import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseFLPFile, renderCanonical, CANONICAL_HEADER } from "../src/index.ts";
 
@@ -76,3 +77,19 @@ describe("renderCanonical — byte-stable across calls", () => {
     expect(a).toBe(b);
   });
 });
+
+const MIC_CHECK =
+  "/Applications/FL Studio 2026.app/Contents/Resources/FL/Data/Demo projects/Demo songs/Jay Cactus x Confz - Mic Check Ready.flp";
+
+describe("renderCanonical — insert faders", () => {
+  test("FL's default insert volume and pan are not printed", async () => {
+    const out = await canonOf("base_empty.flp");
+    expect(out).not.toMatch(/^### insert \d+\nvolume: 1$/m);
+  });
+
+  test.skipIf(!existsSync(MIC_CHECK))("a non-default insert fader is printed", async () => {
+    const out = renderCanonical(parseFLPFile(await Bun.file(MIC_CHECK).arrayBuffer()));
+    expect(out).toMatch(/### insert 1\n(?:.*\n)*?volume: 0\.8/);
+  });
+});
+
