@@ -3785,3 +3785,41 @@ export function setInsertRoutes(project: FLPProject, index: number, to: readonly
   events[at] = { kind: "blob", opcode: OP_INSERT_ROUTES, payload };
   return { ...project, events };
 }
+
+// --------------------------------------------------------------------------- //
+// insertVolumeFromDb — measured fader curve (src/fl-format/mixer-params.json)
+// --------------------------------------------------------------------------- //
+
+import mixerParams from "../fl-format/mixer-params.json" with { type: "json" };
+
+/** [dB, normalized] pairs, ascending dB. */
+const INSERT_VOLUME_DB_CURVE: readonly (readonly [number, number])[] = (
+  mixerParams.insert_volume_db as [number, number][]
+)
+  .map(([value, db]) => [db, value] as const)
+  .sort((a, b) => a[0] - b[0]);
+
+/**
+ * Normalized insert volume (as `setInsertVolume` takes) for a gain in dB
+ * relative to FL's default fader. Interpolates in log-amplitude between the
+ * points measured on FL 26 renders; refuses values outside them.
+ */
+export function insertVolumeFromDb(db: number): number {
+  const lo = INSERT_VOLUME_DB_CURVE[0]!;
+  const hi = INSERT_VOLUME_DB_CURVE[INSERT_VOLUME_DB_CURVE.length - 1]!;
+  if (!Number.isFinite(db) || db < lo[0] || db > hi[0]) {
+    throw new MutationError(
+      "INVALID_ARGS",
+      `insert volume ${db} dB is outside the measured range [${lo[0]}, ${hi[0]}] dB`,
+    );
+  }
+  for (let i = 1; i < INSERT_VOLUME_DB_CURVE.length; i++) {
+    const [dbA, vA] = INSERT_VOLUME_DB_CURVE[i - 1]!;
+    const [dbB, vB] = INSERT_VOLUME_DB_CURVE[i]!;
+    if (db <= dbB) {
+      const t = dbB === dbA ? 0 : (db - dbA) / (dbB - dbA);
+      return Math.exp(Math.log(vA) + t * (Math.log(vB) - Math.log(vA)));
+    }
+  }
+  return hi[1];
+}

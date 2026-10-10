@@ -49,6 +49,7 @@ import {
   setInsertVolume,
   setInsertPan,
   setInsertRoutes,
+  insertVolumeFromDb,
   setTimeSignature,
   setChannelColor,
   setInsertColor,
@@ -630,12 +631,19 @@ function executeWrite(
       mutated = setInsertName(project, index, name);
     } else if (kind === "set_insert_volume" || kind === "set_insert_pan") {
       const index = Number(args["index"]);
-      const value = Number(args["value"]);
       if (!Number.isInteger(index)) {
         throw new MutationError("INVALID_ARGS", "args.index is required (non-negative integer)");
       }
-      if (args["value"] === undefined || !Number.isFinite(value)) {
-        throw new MutationError("INVALID_ARGS", "args.value is required (number)");
+      const hasDb = kind === "set_insert_volume" && args["db"] !== undefined;
+      if (hasDb && args["value"] !== undefined) {
+        throw new MutationError("INVALID_ARGS", "pass args.value or args.db, not both");
+      }
+      const value = hasDb ? insertVolumeFromDb(Number(args["db"])) : Number(args["value"]);
+      if (!hasDb && (args["value"] === undefined || !Number.isFinite(value))) {
+        throw new MutationError(
+          "INVALID_ARGS",
+          kind === "set_insert_volume" ? "args.value or args.db is required (number)" : "args.value is required (number)",
+        );
       }
       mutated =
         kind === "set_insert_volume"

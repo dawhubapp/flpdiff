@@ -2,7 +2,13 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { MutationError, setInsertPan, setInsertRoutes, setInsertVolume } from "../src/mutations/index.ts";
+import {
+  MutationError,
+  insertVolumeFromDb,
+  setInsertPan,
+  setInsertRoutes,
+  setInsertVolume,
+} from "../src/mutations/index.ts";
 import type { FLPProject } from "../src/parser/flp-project.ts";
 import { parseFLPFile } from "../src/parser/flp-project.ts";
 import { serializeFLPProject } from "../src/parser/flp-write.ts";
@@ -110,3 +116,23 @@ describe("insert routes writer", () => {
   });
 });
 
+
+describe("insert volume in dB (measured FL 26 curve)", () => {
+  test("0 dB is FL's default fader and the measured points map back exactly", () => {
+    expect(insertVolumeFromDb(0)).toBeCloseTo(1.0, 6);
+    expect(insertVolumeFromDb(-12.7)).toBeCloseTo(0.5, 6);
+    expect(insertVolumeFromDb(-31.34)).toBeCloseTo(0.1, 6);
+  });
+
+  test("between measured points it interpolates monotonically", () => {
+    const v = insertVolumeFromDb(-6);
+    expect(v).toBeGreaterThan(0.5);
+    expect(v).toBeLessThan(0.8);
+    expect(insertVolumeFromDb(-9)).toBeLessThan(v);
+  });
+
+  test("outside the measured range is refused rather than guessed", () => {
+    expect(() => insertVolumeFromDb(3)).toThrow(MutationError);
+    expect(() => insertVolumeFromDb(-60)).toThrow(/measured range/);
+  });
+});
