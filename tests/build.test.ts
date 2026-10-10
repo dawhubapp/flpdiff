@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -32,6 +32,29 @@ describe("JavaScript build (tsconfig.build.json)", () => {
       expect(bad).toEqual([]);
     } finally {
       rmSync(out, { recursive: true, force: true });
+    }
+  }, 60_000);
+});
+
+describe("bun run build", () => {
+  // `files` ships dist/**/*.js; output of renamed or deleted modules must not
+  // linger there, while release binaries (also written to dist/) stay put.
+  test("clears stale JS output but keeps release binaries", () => {
+    const dist = join(ROOT, "dist");
+    mkdirSync(join(dist, "gone"), { recursive: true });
+    writeFileSync(join(dist, "stale-module.js"), "export {};\n");
+    writeFileSync(join(dist, "gone", "old.d.ts"), "export {};\n");
+    const binary = join(dist, "flpdiff-test-binary");
+    writeFileSync(binary, "\x7fELF fake release binary");
+    try {
+      const r = Bun.spawnSync(["bun", "run", "build"], { cwd: ROOT });
+      expect(r.exitCode).toBe(0);
+      expect(existsSync(join(dist, "stale-module.js"))).toBe(false);
+      expect(existsSync(join(dist, "gone"))).toBe(false);
+      expect(existsSync(binary)).toBe(true);
+      expect(existsSync(join(dist, "index.js"))).toBe(true);
+    } finally {
+      rmSync(binary, { force: true });
     }
   }, 60_000);
 });

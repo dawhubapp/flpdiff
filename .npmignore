@@ -1,8 +1,9 @@
 # .npmignore — what to EXCLUDE from the npm tarball.
 #
-# Only src/ + README/LICENSE/CHANGELOG + package.json are shipped (see
-# `files` in package.json). This file is a belt-and-suspenders backup
-# in case the `files` whitelist misses something.
+# What ships is decided by `files` in package.json: src/, the JS build
+# (dist/**/*.js, *.d.ts, *.json — never the release binaries that also live in
+# dist/), README/LICENSE/CHANGELOG and package.json. npm never lets this file
+# exclude what `files` includes; it is a backup for anything else.
 
 # Dev tooling
 tests/
@@ -11,8 +12,7 @@ docs/
 .github/
 scripts/
 
-# Build artifacts
-dist/
+# Build artifacts (dist/ is shipped selectively through `files`)
 out/
 node_modules/
 *.tgz
@@ -25,6 +25,7 @@ coverage/
 bun.lockb
 bun.lock
 tsconfig.json
+tsconfig.build.json
 .editorconfig
 
 # IDE + OS cruft
