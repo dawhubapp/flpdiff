@@ -485,8 +485,7 @@ const ALLOWED_ARGS: Record<string, ReadonlySet<string>> = {
     "donor_path",
     "plugin_name",
     "insert_index",
-    "slot_marker",
-  ]),
+    "slot_marker", "donor_insert", "donor_slot", "reset_settings"]),
   set_channel_sample_path: new Set(["path", "iid", "sample_path"]),
   // Epic 9 / F9.5 — load factory plugin preset onto a target FLP
   load_factory_preset: new Set([
