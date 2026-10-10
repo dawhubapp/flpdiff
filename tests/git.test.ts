@@ -354,3 +354,51 @@ describe("verifyGit", () => {
     expect(report).not.toContain("Common fixes:");
   });
 });
+
+// --------------------------------------------------------------------- //
+// Driver command on Bun-only machines                                   //
+// --------------------------------------------------------------------- //
+
+import { driverExecutable } from "../src/git.ts";
+
+describe("driverExecutable — the command git runs", () => {
+  // The installed `flpdiff` is dist/bin.js with `#!/usr/bin/env node`. Git
+  // runs it directly, so on a machine with Bun but no Node the driver must
+  // name Bun explicitly (bunx shims `node`, git does not).
+  const nodeScript = { head: "#!/usr/bin/env node\n// entry", realpath: "/pkg/flpdiff/dist/bin.js" };
+
+  test("pins Bun when the script wants node and node isn't on PATH", () => {
+    expect(driverExecutable("/u/.bun/bin/flpdiff", { ...nodeScript, nodeOnPath: false, bunExecPath: "/u/.bun/bin/bun" })).toBe(
+      "/u/.bun/bin/bun /pkg/flpdiff/dist/bin.js",
+    );
+  });
+
+  test("keeps the plain path when node is available, when not under Bun, or for non-node scripts", () => {
+    expect(driverExecutable("/usr/local/bin/flpdiff", { ...nodeScript, nodeOnPath: true, bunExecPath: "/u/bun" })).toBe("/usr/local/bin/flpdiff");
+    expect(driverExecutable("/usr/local/bin/flpdiff", { ...nodeScript, nodeOnPath: false, bunExecPath: null })).toBe("/usr/local/bin/flpdiff");
+    expect(driverExecutable("/opt/flpdiff", { head: "\x7fELF…", realpath: "/opt/flpdiff", nodeOnPath: false, bunExecPath: "/u/bun" })).toBe("/opt/flpdiff");
+  });
+
+  test("git-verify runs a runtime-prefixed command as `<runtime> <script> --version`", () => {
+    const dir = mkTmp("flpdiff-verify-");
+    initRepo(dir);
+    setupGit({
+      scope: "local",
+      mode: "command",
+      repoRoot: dir,
+      runner: (cmd) => {
+        const suppress = cmd.length > 3 && cmd[3] === "--unset";
+        try {
+          execSync(cmd.map((a) => JSON.stringify(a)).join(" "), { cwd: dir, stdio: "ignore" });
+          return 0;
+        } catch {
+          return suppress ? 0 : 1;
+        }
+      },
+      executablePath: `${process.execPath} ${join(import.meta.dir, "../src/bin.ts")}`,
+    });
+    const runs = verifyGit({ repoRoot: dir }).checks.find((c) => c.label === "flpdiff executable runs");
+    expect(runs?.status).toBe("ok");
+    expect(runs?.detail).toMatch(/^flpdiff \d/);
+  });
+});

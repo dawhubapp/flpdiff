@@ -7,7 +7,7 @@
  * + git config so `git diff *.flp` produces semantic output.
  */
 
-import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync, mkdirSync, openSync, readSync, closeSync, realpathSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -263,6 +263,52 @@ function isFlpRule(line: string): boolean {
   return stripped.startsWith("*.flp ") || stripped.startsWith("*.flp\t");
 }
 
+/** What `driverExecutable` needs to know about the resolved `flpdiff`. */
+export type RuntimeProbe = {
+  /** First bytes of the resolved file (its shebang, if a script). */
+  head: string;
+  /** The file's real path (bin links point into node_modules). */
+  realpath: string;
+  nodeOnPath: boolean;
+  /** `process.execPath` when running under Bun, else null. */
+  bunExecPath: string | null;
+};
+
+/**
+ * The command git should run for `flpdiff`. The npm entry (dist/bin.js) is
+ * `#!/usr/bin/env node`, which works wherever Node is installed and keeps
+ * Windows shims working. On a machine with Bun but no Node, git would fail
+ * with `env: node: No such file or directory` (bunx shims `node`; git
+ * doesn't), so the driver names Bun explicitly.
+ */
+export function driverExecutable(found: string, probe: RuntimeProbe): string {
+  if (probe.head.startsWith("#!/usr/bin/env node") && !probe.nodeOnPath && probe.bunExecPath) {
+    return `${probe.bunExecPath} ${probe.realpath}`;
+  }
+  return found;
+}
+
+function probeRuntime(found: string): RuntimeProbe {
+  let head = "";
+  try {
+    const fd = openSync(found, "r");
+    const buf = Buffer.alloc(64);
+    const n = readSync(fd, buf, 0, 64, 0);
+    closeSync(fd);
+    head = buf.subarray(0, n).toString("latin1");
+  } catch {
+    // unreadable: keep the plain path
+  }
+  let realpath = found;
+  try {
+    realpath = realpathSync(found);
+  } catch {
+    // keep the path as found
+  }
+  const nodeOnPath = spawnSync("which", ["node"], { encoding: "utf-8" }).status === 0;
+  return { head, realpath, nodeOnPath, bunExecPath: process.versions.bun ? process.execPath : null };
+}
+
 /**
  * Resolve the absolute path to the `flpdiff` binary that git should
  * invoke at diff time. Strategy:
@@ -282,7 +328,7 @@ function resolveFlpdiffExecutable(warn: (msg: string) => void): string {
   const which = spawnSync("which", ["flpdiff"], { encoding: "utf-8" });
   if (which.status === 0) {
     const found = which.stdout.trim();
-    if (found) return found;
+    if (found) return driverExecutable(found, probeRuntime(found));
   }
 
   // 2. The currently-running flpdiff process (for standalone-binary users).
@@ -468,8 +514,11 @@ export function verifyGit(opts: { repoRoot?: string } = {}): VerifyResult {
   const execStr = cmd ?? textconv;
   if (execStr) {
     // The configured value is a command line like
-    // "/usr/local/bin/flpdiff git-driver" — split off first token.
-    const firstToken = execStr.split(/\s+/)[0]!;
+    // "/usr/local/bin/flpdiff git-driver", or "<bun> <bin.js> git-driver"
+    // when git-setup pinned a runtime (see driverExecutable).
+    const tokens = execStr.split(/\s+/);
+    const runtime = tokens.length > 2 && /(^|\/)(bun|node)$/.test(tokens[0]!) ? tokens[0]! : null;
+    const firstToken = runtime ? tokens[1]! : tokens[0]!;
     const resolved = firstToken.startsWith("/") || firstToken.startsWith("~")
       ? expandHome(firstToken)
       : firstToken;
@@ -482,7 +531,7 @@ export function verifyGit(opts: { repoRoot?: string } = {}): VerifyResult {
       });
     } else {
       // Smoke test: invoke with --version.
-      const v = spawnSync(firstToken, ["--version"], {
+      const v = spawnSync(runtime ?? firstToken, runtime ? [firstToken, "--version"] : ["--version"], {
         stdio: ["ignore", "pipe", "ignore"],
         encoding: "utf-8",
       });

@@ -12,6 +12,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Node support: flpdiff now ships a JavaScript build (`dist/`, JS + `.d.ts`) next to
   its TypeScript source, so Node ≥ 22 can import it (`engines.node >=22`). Bun keeps
   resolving `src/*.ts` through a `bun` export condition.
+### Changed
+
+- The npm `flpdiff` command is now `dist/bin.js` with `#!/usr/bin/env node`
+  (it was `src/cli.ts` with a Bun shebang), so it runs anywhere Node 22+ is
+  installed, Windows shims included. `bunx flpdiff` still works on machines
+  with only Bun; a global `bun install -g flpdiff` without Node needs
+  `bunx flpdiff` or Node 22+. `flpdiff git-setup` on a Bun-only machine writes
+  the driver as `<bun> <…/dist/bin.js>`, and `git-verify` checks that form.
+
+### Added (library)
+
 - Subpath exports for library consumers (the flstudio-mcp server):
   `flpdiff/mutations`, `flpdiff/mutations/automation`, `flpdiff/presentation/flp-info`,
   `flpdiff/reorganize`, `flpdiff/summary`, `flpdiff/fl-paths`, `flpdiff/model/*`,

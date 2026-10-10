@@ -59,7 +59,8 @@ that knows the FLP format.
 ## Try it in 10 seconds
 
 ```sh
-bunx flpdiff A.flp B.flp
+npx flpdiff A.flp B.flp    # Node 22+
+bunx flpdiff A.flp B.flp   # or Bun
 ```
 
 
@@ -79,11 +80,19 @@ chmod +x /usr/local/bin/flpdiff
 # Windows (x64) → flpdiff-windows-x64.exe
 ```
 
-**Or via Bun:**
+**Or from npm** (Node 22+ or Bun):
 
 ```sh
-bun install -g flpdiff
+npm install -g flpdiff     # Node
+bun install -g flpdiff     # Bun
 ```
+
+The installed `flpdiff` command runs on Node. On a machine with Bun but no
+Node, use `bunx flpdiff …` instead (or install Node 22+);
+`flpdiff git-setup` run that way points git at Bun for you.
+
+As a library, `import { parseFLPFile } from "flpdiff"` works in Node 22+ and
+Bun (see the subpath exports in `package.json`).
 
 [releases]: https://github.com/dawhubapp/flpdiff/releases
 [bun]: https://bun.sh
