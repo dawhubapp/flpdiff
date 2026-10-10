@@ -20,6 +20,7 @@ import type { MixerInsert, MixerSlot } from "../model/mixer-insert.ts";
 import type { Pattern, Note } from "../model/pattern.ts";
 import type { ProjectMetadata } from "../model/metadata.ts";
 import { type Arrangement, type Clip, type TimeMarker, trackIndexOf } from "../model/arrangement.ts";
+import { type AutomationTargetJson, classifyAutomationTarget } from "../model/automation.ts";
 
 // --- JSON shape types (mirroring Python's `flp-info` output) ---------- //
 
@@ -64,6 +65,8 @@ type ChannelJson = {
   muted: boolean;
   target_insert: number | null;
   automation_points: AutomationPointJson[];
+  /** What an automation channel controls (null when unbound or not automation). */
+  automation_target?: AutomationTargetJson | null;
 };
 
 type NoteJson = {
@@ -324,7 +327,10 @@ function slotPluginToJson(slot: MixerSlot): PluginJson | null {
 
 // --- Entity projectors ------------------------------------------------ //
 
-function toChannel(ch: Channel): ChannelJson {
+function toChannel(
+  ch: Channel,
+  project?: { channels: readonly Channel[]; inserts: readonly MixerInsert[] },
+): ChannelJson {
   // FL default pan/volume when no Levels event: pan=6400 (centre), volume=10000.
   // Python's pan-normalisation clamps to [-1, 1]; FL occasionally
   // stores values outside that range (raw 8425 observed — clamps
@@ -362,6 +368,10 @@ function toChannel(ch: Channel): ChannelJson {
       value: p.value,
       tension: p.tension,
     })),
+    automation_target:
+      ch.kind === "automation" && ch.automationTarget !== undefined && project !== undefined
+        ? classifyAutomationTarget(ch.automationTarget, project)
+        : null,
   };
 }
 
@@ -623,7 +633,7 @@ export function toFlpInfoJson(project: FLPProject): FlpInfoJson {
   return {
     _type: "FLPProject",
     metadata: toMetadata(project, tempo),
-    channels: project.channels.map(toChannel),
+    channels: project.channels.map((c) => toChannel(c, project)),
     patterns: project.patterns.map(toPattern),
     mixer: {
       _type: "Mixer",

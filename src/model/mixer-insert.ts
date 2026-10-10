@@ -162,7 +162,15 @@ export function mixerRecordLayout(records: readonly MixerParamRecord[]): MixerRe
 
 /** Insert index a record addresses (0 = master). May be out of range for FL's latent inserts. */
 export function recordInsert(rec: MixerParamRecord, layout: MixerRecordLayout, insertCount: number): number {
-  const cd = rec.channelData & ~0x3f;
+  return channelDataInsert(rec.channelData, layout, insertCount);
+}
+
+/**
+ * Insert index of a `channel_data` value. Also used for `0xE3` automation
+ * destinations, which address mixer targets with the same encoding.
+ */
+export function channelDataInsert(channelData: number, layout: MixerRecordLayout, insertCount: number): number {
+  const cd = channelData & ~0x3f;
   if (layout.last !== undefined && cd === layout.last) return insertCount - 1;
   return (cd - layout.base) >> 6;
 }

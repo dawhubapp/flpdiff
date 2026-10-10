@@ -10,6 +10,7 @@ import {
   decodeInsertFlags,
   decodeInsertRouting,
   decodeMixerParams,
+  channelDataInsert,
   mixerRecordLayout,
   recordInsert,
   routeRecord,
@@ -674,14 +675,27 @@ export function buildChannels(
   //   bits 0..5        → slot index (0..63)
   // Channel-targeted automations have the marker bit clear and
   // the raw destination matching an existing `Channel.iid`.
+  // The mixer destination is a MixerParams `channel_data` (base + insert<<6
+  // + slot; base 0x2000 on FL ≤ 24.1, 0x7000 on FL ≥ 24.2), so decode it with
+  // this project's record layout. A fixed 0x2000 base put every FL 24.2+
+  // target 64 inserts too high.
   const channelIids = new Set(channels.map((c) => c.iid));
   const MIXER_SLOT_MARKER = 0x2000;
+  let insertCount = 0;
+  let mixerRecords: ReturnType<typeof decodeMixerParams> = [];
+  for (const ev of events) {
+    if (ev.opcode === OP_INSERT_END && ev.kind === "u32") insertCount++;
+    else if (ev.opcode === OP_MIXER_PARAMS && ev.kind === "blob" && mixerRecords.length === 0) {
+      mixerRecords = decodeMixerParams(ev.payload);
+    }
+  }
+  const layout = mixerRecordLayout(mixerRecords);
   for (const ch of channels) {
     const target = ch.automationTarget;
     if (!target) continue;
     if ((target.rawDestination & MIXER_SLOT_MARKER) !== 0) {
       target.kind = "mixer_slot";
-      target.targetInsertIndex = (target.rawDestination >> 6) & 0x7f;
+      target.targetInsertIndex = channelDataInsert(target.rawDestination, layout, insertCount);
       target.targetSlotIndex = target.rawDestination & 0x3f;
     } else if (channelIids.has(target.rawDestination)) {
       target.kind = "channel";
