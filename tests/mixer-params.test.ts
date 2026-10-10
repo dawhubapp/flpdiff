@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { FLPProject } from "../src/parser/flp-project.ts";
 import { parseFLPFile } from "../src/parser/flp-project.ts";
 import { serializeFLPProject } from "../src/parser/flp-write.ts";
-import { setSlotEnabled } from "../src/mutations/index.ts";
+import { loadFactoryEffectPreset, setSlotEnabled } from "../src/mutations/index.ts";
 import { decodeMixerParams, renderCanonical } from "../src/index.ts";
 import { insertChannelData, mixerRecordLayout, recordInsert } from "../src/model/mixer-insert.ts";
 import { toFlpInfoJson } from "../src/presentation/flp-info.ts";
@@ -101,4 +101,40 @@ test("describe exposes each slot's dry/wet mix (1.0 = fully wet)", () => {
 test("describe reports a switched-off slot", () => {
   const out = reparse(setSlotEnabled(load(BASE_EMPTY), 2, 3, false));
   expect(toFlpInfoJson(out).mixer.inserts[2]!.slots[3]!.enabled).toBe(false);
+});
+
+const PURPS = `${FL_DATA}/Demo projects/Demo songs/Purps On The Beat Feat Luclover - Stroll Up.flp`;
+
+describe("effect slot numbering follows FL", () => {
+  // FL writes slot k's events right before the 0x62 marker with value k, and
+  // the plugin's 0xD4 blob names the same slot. Render-verified 2026-10-10: a
+  // reverb spliced after marker 0 (0xD4 slot 1) only went dry with slot 1's mix.
+  test("a plugin after marker 0 is slot 1", () => {
+    const donor = {
+      header: { format: 0x0030, n_channels: 6, ppq: 96 },
+      events: [
+        { kind: "blob", opcode: 0xc9, payload: new TextEncoder().encode("Fruity Reeverb 2\0") },
+        { kind: "blob", opcode: 0xd4, payload: new Uint8Array(52) },
+        { kind: "blob", opcode: 0xd5, payload: new Uint8Array(24) },
+      ],
+    } as unknown as FLPProject;
+    const { project } = loadFactoryEffectPreset(load(BASE_EMPTY), donor, { insert_index: 2, slot_marker: 0 });
+    const slots = reparse(project).inserts[2]!.slots;
+    expect(slots.find((s) => s.hasPlugin)?.index).toBe(1);
+    expect(slots.find((s) => s.index === 1)?.mix).toBe(12800);
+  });
+
+  test.skipIf(!existsSync(PURPS))("slot indices match each plugin's own 0xD4 slot (FL 25 demo)", () => {
+    const p = load(PURPS);
+    let checked = 0;
+    for (const ins of p.inserts.slice(0, 12)) {
+      for (const s of ins.slots) {
+        if (s.d4Slot !== undefined) {
+          expect(s.index).toBe(s.d4Slot);
+          checked++;
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(10);
+  });
 });

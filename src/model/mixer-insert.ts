@@ -44,6 +44,8 @@ export type MixerSlot = {
    * normalises to Python's float space.
    */
   mix?: number;
+  /** Slot number from the plugin's 0xD4 runtime blob (u32 at offset 4), where present. */
+  d4Slot?: number;
 };
 
 /**

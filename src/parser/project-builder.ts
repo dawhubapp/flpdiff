@@ -131,6 +131,8 @@ const OP_INSERT_ROUTING = 0xe7;
  * with FL's DATA+16 relocation.
  */
 const OP_INSERT_ROUTES = 0xeb;
+/** Plugin runtime blob; u32 insert + u32 slot FL places the plugin at. */
+const OP_PLUGIN_RUNTIME = 0xd4;
 /**
  * Project-level MixerParams blob. Carries all per-insert /
  * per-slot "MixerParams" records in a single payload. Record
@@ -780,7 +782,11 @@ export function buildMixerInserts(
       //    catch-all group at end of loop regardless of whether any
       //    plugin events landed in it — so we push pendingSlot too,
       //    empty or not.
-      pendingInsert.slots.push(pendingSlot);
+      // Events after the last marker (FL 25 writes ten, 0..9) or an insert
+      // with no markers at all (FL 9) still form a slot.
+      if (!firstSlotSeen || pendingSlot.hasPlugin || pendingSlot.pluginName !== undefined) {
+        pendingInsert.slots.push(pendingSlot);
+      }
       inserts.push(pendingInsert);
       pendingInsert = { index: inserts.length, slots: [] };
       pendingSlot = { index: 0 };
@@ -789,18 +795,13 @@ export function buildMixerInserts(
     }
     if (ev.opcode === OP_NEW_SLOT && ev.kind === "u16") {
       inMixerSection = true;
-      if (!firstSlotSeen) {
-        // First 0x62 of this insert: open slot 0, don't push yet.
-        // Events already accumulated on pendingSlot belong to this
-        // slot (per the reference's slot-divide semantics).
-        firstSlotSeen = true;
-        pendingSlot.index = ev.value;
-      } else {
-        // Subsequent 0x62: close the CURRENT slot and open the next.
-        // pendingSlot already has its index from the previous marker.
-        pendingInsert.slots.push(pendingSlot);
-        pendingSlot = { index: ev.value };
-      }
+      // The marker with value k closes slot k: FL writes a slot's events
+      // right before it (and the plugin's 0xD4 names the same slot).
+      // Render-verified on FL 26; the Python reference merged slots 0 and 1.
+      firstSlotSeen = true;
+      pendingSlot.index = ev.value;
+      pendingInsert.slots.push(pendingSlot);
+      pendingSlot = { index: ev.value + 1 };
       continue;
     }
     if (ev.opcode === OP_INSERT_NAME && ev.kind === "blob" && pendingInsert.name === undefined) {
@@ -856,6 +857,10 @@ export function buildMixerInserts(
     ) {
       const n = decodeTextEvent(ev.payload, legacy);
       if (n.length > 0) pendingSlot.internalName = n;
+      continue;
+    }
+    if (ev.opcode === OP_PLUGIN_RUNTIME && ev.kind === "blob" && inMixerSection && ev.payload.byteLength >= 8) {
+      pendingSlot.d4Slot = new DataView(ev.payload.buffer, ev.payload.byteOffset, ev.payload.byteLength).getUint32(4, true);
       continue;
     }
     if (ev.opcode === OP_PLUGIN_STATE && ev.kind === "blob" && inMixerSection) {
@@ -914,10 +919,10 @@ export function buildMixerInserts(
     else if (rec.id === MP_INSERT_PAN) ins.pan = rec.msg;
     else if (rec.id === MP_INSERT_STEREO_SEP) ins.stereoSeparation = rec.msg;
     else if (rec.id === MP_SLOT_ENABLED) {
-      const slot = ins.slots[slotIdx];
+      const slot = ins.slots.find((x) => x.index === slotIdx);
       if (slot) slot.enabled = rec.msg !== 0;
     } else if (rec.id === MP_SLOT_MIX) {
-      const slot = ins.slots[slotIdx];
+      const slot = ins.slots.find((x) => x.index === slotIdx);
       if (slot) slot.mix = rec.msg;
     }
   }
