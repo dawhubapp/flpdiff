@@ -1267,11 +1267,23 @@ function executeWrite(
         donorBytes.byteOffset,
         donorBytes.byteOffset + donorBytes.byteLength,
       ));
-      const result = instantiateNativePlugin(project, donor, pluginName, {
-        kind: "mixer_slot",
-        insert_index: insertIdx,
-        slot_marker: slotMarker,
-      });
+      const optInt = (k: string): number | undefined => {
+        const v = args[k];
+        if (v === undefined || v === null) return undefined;
+        if (!Number.isInteger(v)) throw new MutationError("INVALID_ARGS", `args.${k} must be an integer`);
+        return v as number;
+      };
+      const result = instantiateNativePlugin(
+        project,
+        donor,
+        pluginName,
+        { kind: "mixer_slot", insert_index: insertIdx, slot_marker: slotMarker },
+        {
+          donorInsert: optInt("donor_insert"),
+          donorSlot: optInt("donor_slot"),
+          resetSettings: args["reset_settings"] === true,
+        },
+      );
       const bytes = serializeFLPProject(result.project);
       writeFileSync(resolve(path), bytes);
       return {

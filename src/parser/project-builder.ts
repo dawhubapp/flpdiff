@@ -694,6 +694,16 @@ export function buildChannels(
 }
 
 /**
+ * A slot naming a plugin (0xC9) with its runtime blob (0xD4) but no state
+ * (0xD5) holds that plugin at FL's defaults: FL loads it so (FL 26 render +
+ * re-save) and writes such slots itself (FL 12 Balance / Reeverb 2, FL 24–25
+ * dB meter).
+ */
+function markStatelessPlugin(slot: MixerSlot): void {
+  if (!slot.hasPlugin && slot.internalName !== undefined && slot.d4Slot !== undefined) slot.hasPlugin = true;
+}
+
+/**
  * Walks the event stream and accumulates mixer inserts.
  *
  * Insert-boundary rule: opcode 0x93 (uint32 LE) CLOSES the current
@@ -784,6 +794,7 @@ export function buildMixerInserts(
       //    empty or not.
       // Events after the last marker (FL 25 writes ten, 0..9) or an insert
       // with no markers at all (FL 9) still form a slot.
+      markStatelessPlugin(pendingSlot);
       if (!firstSlotSeen || pendingSlot.hasPlugin || pendingSlot.pluginName !== undefined) {
         pendingInsert.slots.push(pendingSlot);
       }
@@ -800,6 +811,7 @@ export function buildMixerInserts(
       // Render-verified on FL 26; the Python reference merged slots 0 and 1.
       firstSlotSeen = true;
       pendingSlot.index = ev.value;
+      markStatelessPlugin(pendingSlot);
       pendingInsert.slots.push(pendingSlot);
       pendingSlot = { index: ev.value + 1 };
       continue;

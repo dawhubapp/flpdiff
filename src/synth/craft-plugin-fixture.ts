@@ -55,28 +55,34 @@ function decodeName(payload: Uint8Array): string {
 /**
  * Extract a single plugin slot's event scope from a donor FLP.
  * Matches by plugin name (checked against the slot's `0xC9` internal
- * name and `0xCB` display name). Returns the full event subarray
- * suitable for splicing into a target file.
+ * name and `0xCB` display name); `at` pins the donor insert and slot
+ * (FL's numbering, as describe reports it) instead of the first match.
+ * Returns the full event subarray suitable for splicing into a target file.
+ *
+ * Slot numbering follows FL: the `0x62` marker with value k closes slot k;
+ * events after an insert's last marker form the next slot.
  */
 export function extractPluginSlotScope(
   donor: FLPProject,
   pluginName: string,
+  at?: { insert: number; slot: number },
 ): { scope: FLPEvent[]; donorInsert: number; donorSlot: number } {
   let curInsert = 0;
-  let curSlot = 0; // FL omits 0x62 for the FIRST plugin in an insert; default to slot 0
+  let nextSlot = 0;
   let inMixer = false;
   let candidateStart = -1;
   let candidateName: string | null = null;
   // Producers rename slots (0xCB); the internal name (0xC9) still identifies the plugin.
   let candidateInternal: string | null = null;
-  const matches = () => candidateName === pluginName || candidateInternal === pluginName;
+  const matches = (slot: number) =>
+    (candidateName === pluginName || candidateInternal === pluginName) &&
+    (at === undefined || (at.insert === curInsert && at.slot === slot));
 
   for (let i = 0; i < donor.events.length; i++) {
     const ev = donor.events[i]!;
     if (ev.opcode === OP_INSERT_FLAGS) {
       inMixer = true;
-      // New insert opens — events that follow before any 0x62 belong to slot 0.
-      curSlot = 0;
+      nextSlot = 0;
       candidateStart = i + 1;
       candidateName = null;
       candidateInternal = null;
@@ -85,17 +91,10 @@ export function extractPluginSlotScope(
     if (!inMixer) continue;
 
     if (ev.kind === "u16" && ev.opcode === OP_NEW_SLOT) {
-      // Close any pending candidate scope; check if it matched.
-      if (candidateStart >= 0) {
-        if (matches()) {
-          return {
-            scope: donor.events.slice(candidateStart, i),
-            donorInsert: curInsert,
-            donorSlot: curSlot,
-          };
-        }
+      if (candidateStart >= 0 && matches(ev.value)) {
+        return { scope: donor.events.slice(candidateStart, i), donorInsert: curInsert, donorSlot: ev.value };
       }
-      curSlot = ev.value;
+      nextSlot = ev.value + 1;
       candidateStart = i + 1;
       candidateName = null;
       candidateInternal = null;
@@ -103,15 +102,11 @@ export function extractPluginSlotScope(
     }
 
     if (ev.opcode === OP_INSERT_END) {
-      if (candidateStart >= 0 && matches()) {
-        return {
-          scope: donor.events.slice(candidateStart, i),
-          donorInsert: curInsert,
-          donorSlot: curSlot,
-        };
+      if (candidateStart >= 0 && matches(nextSlot)) {
+        return { scope: donor.events.slice(candidateStart, i), donorInsert: curInsert, donorSlot: nextSlot };
       }
       curInsert++;
-      curSlot = 0;
+      nextSlot = 0;
       candidateStart = -1;
       candidateName = null;
       candidateInternal = null;
@@ -129,7 +124,8 @@ export function extractPluginSlotScope(
     }
   }
 
-  throw new Error(`plugin "${pluginName}" not found in donor FLP`);
+  const where = at === undefined ? "" : ` at insert ${at.insert} slot ${at.slot}`;
+  throw new Error(`plugin "${pluginName}" not found in donor FLP${where}`);
 }
 
 /**

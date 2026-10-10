@@ -3338,9 +3338,18 @@ export function arrangeSong(
 import { extractPluginSlotScope, craftPluginFixture } from "../synth/craft-plugin-fixture.ts";
 import { extractPluginScopeFromFst, FstParseError } from "../synth/extract-fst.ts";
 import { isLegacyText } from "../parser/project-builder.ts";
+import { decodeUtf16LeBytes } from "../parser/primitives.ts";
 
 export type InstantiateScope =
   | { kind: "mixer_slot"; insert_index: number; slot_marker: number };
+
+export type InstantiateOptions = {
+  /** Donor insert + slot (FL numbering) to copy; default: the first slot holding the plugin. */
+  donorInsert?: number;
+  donorSlot?: number;
+  /** Drop the donor's plugin state so FL loads the plugin's defaults (never for VSTs). */
+  resetSettings?: boolean;
+};
 
 /**
  * Splice a plugin from `donor` into `project` at the requested mixer
@@ -3354,6 +3363,7 @@ export function instantiateNativePlugin(
   donor: FLPProject,
   pluginName: string,
   scope: InstantiateScope,
+  opts: InstantiateOptions = {},
 ): { project: FLPProject; fl_ipc_slot_index: number } {
   if (scope.kind !== "mixer_slot") {
     throw new MutationError(
@@ -3363,16 +3373,29 @@ export function instantiateNativePlugin(
   }
   let extracted;
   try {
-    extracted = extractPluginSlotScope(donor, pluginName);
+    const at =
+      opts.donorInsert !== undefined && opts.donorSlot !== undefined
+        ? { insert: opts.donorInsert, slot: opts.donorSlot }
+        : undefined;
+    extracted = extractPluginSlotScope(donor, pluginName, at);
   } catch (err) {
     throw new MutationError(
       "PLUGIN_INSTANTIATE_FAILED",
       `donor extraction for "${pluginName}": ${err instanceof Error ? err.message : String(err)}`,
     );
   }
+  // The producer's slot name (0xCB) stays behind: FL writes none for an
+  // unrenamed effect. Without its state (0xD5) FL loads the plugin's defaults
+  // (FL 26 render + re-save); a VST's wrapper state names the plugin, so it stays.
+  const isVst = extracted.scope.some(
+    (e) => e.kind === "blob" && e.opcode === OP_PLUGIN_INTERNAL_NAME && decodeUtf16LeBytes(e.payload) === "Fruity Wrapper",
+  );
+  const slotEvents = extracted.scope.filter(
+    (e) => e.opcode !== OP_NAME && !(opts.resetSettings && !isVst && e.opcode === OP_PLUGIN_STATE),
+  );
   let mutated;
   try {
-    mutated = craftPluginFixture(project, extracted.scope, scope.insert_index, scope.slot_marker);
+    mutated = craftPluginFixture(project, slotEvents, scope.insert_index, scope.slot_marker);
   } catch (err) {
     throw new MutationError(
       "PLUGIN_INSTANTIATE_FAILED",

@@ -2223,10 +2223,10 @@ describe("instantiateNativePlugin", () => {
     // Re-parse, confirm new mixer slot has plugin.
     const reparsed = reparse(result.project);
     const masterInsert = reparsed.inserts[0]!;
-    const populated = masterInsert.slots.filter((s) => s.pluginName !== undefined);
-    expect(populated.length).toBeGreaterThanOrEqual(1);
-    const eq2 = populated.find((s) => s.pluginName === "Fruity Parametric EQ 2");
-    expect(eq2).toBeDefined();
+    // The donor's slot name (0xCB) isn't copied; the plugin is identified by its internal name.
+    const eq2 = masterInsert.slots.find((s) => s.hasPlugin && s.internalName === "Fruity Parametric EQ 2");
+    expect(eq2?.index).toBe(8);
+    expect(eq2?.pluginName).toBeUndefined();
   });
 
   test("PLUGIN_INSTANTIATE_FAILED when donor lacks the plugin", () => {
