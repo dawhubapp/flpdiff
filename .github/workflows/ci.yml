@@ -8,14 +8,20 @@ on:
 
 jobs:
   test:
-    name: Test + typecheck
+    name: Test + typecheck (${{ matrix.os }}, Node ${{ matrix.node }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
+        # The npm package supports Node >= 22 (engines); the Node tests
+        # (node-cli, node-smoke) run against the `node` on PATH.
+        node: ["22", "24"]
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest

@@ -9,9 +9,9 @@ import { toFlpInfoJson } from "../src/presentation/flp-info.ts";
 // Installs the packed tarball the way npm would (extracted into node_modules,
 // with flpdiff's one runtime dependency next to it; no network) and uses it
 // from plain Node: imports, subpaths, CLI and a NodeNext TypeScript consumer.
-// FLPDIFF_SMOKE_NODE picks the node binary (the A.1 gate also runs Node 22).
+// FLPDIFF_TEST_NODE picks the node binary (the A.1 gate also runs Node 22).
 const ROOT = join(import.meta.dir, "..");
-const NODE = process.env.FLPDIFF_SMOKE_NODE ?? "node";
+const NODE = process.env.FLPDIFF_TEST_NODE ?? "node";
 const BASE = join(ROOT, "tests/corpus/re_base/fl25/base_empty.flp");
 const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
 let app = "";
