@@ -155,10 +155,11 @@ export function recordSlot(rec: MixerParamRecord): number {
 }
 
 /**
- * Decode the project-level insert-routing payload at opcode `0xE7`.
- * The payload is a dense byte array where each byte is a bool flag:
- * position `i` is `true` ⇔ this insert sends audio to insert index
- * `i`. FL writes one flag per insert *position* in the mixer including
+ * Decode the project-level `0xE7` bool-byte stream. Historically read as
+ * insert routing, but the real per-insert routes live in each insert's
+ * `0xEB` array (see `MixerInsert.routes`); `0xE7` sits before the first
+ * insert and its meaning is unknown. Kept for byte-exact round trips.
+ * Position `i` is `true` ⇔ byte `i` is non-zero. FL writes one flag per insert *position* in the mixer including
  * the master and latent slots, so the array length equals FL's
  * internal `max_inserts + 1` (typically 127 on FL 25 projects even
  * though only ~18 are visible).
@@ -265,6 +266,12 @@ export type MixerInsert = {
    * emits 10 slots per insert; empty slots have `pluginName === undefined`.
    */
   slots: MixerSlot[];
+  /**
+   * Destination inserts (0 = master), ascending, from the insert's
+   * 127-byte route array (`0xEB` on FL 20+). `undefined` when the file
+   * carries no route array for this insert.
+   */
+  routes?: number[];
 };
 
 /**

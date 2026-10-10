@@ -430,7 +430,7 @@ function toMixerInsert(ins: MixerInsert): MixerInsertJson {
         ? null
         : Math.max(-1, Math.min(1, ins.stereoSeparation / 6400)),
     slots: ins.slots.map(toMixerSlot),
-    routes_to: [], // TS doesn't decode insert routing matrix yet
+    routes_to: ins.routes ?? [],
   };
 }
 

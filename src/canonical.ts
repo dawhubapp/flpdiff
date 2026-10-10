@@ -219,6 +219,10 @@ function emitPattern(lines: string[], p: PatternJson): void {
 const nonDefault = (value: number | null, fallback: number): number | null =>
   value === null || value === fallback ? null : value;
 
+/** Sending only to the master is FL's default routing. */
+const hasNonDefaultRoutes = (routes: readonly number[]): boolean =>
+  routes.length > 0 && !(routes.length === 1 && routes[0] === 0);
+
 function isInterestingInsert(ins: InsertJson): boolean {
   return !(
     !ins.name &&
@@ -228,7 +232,7 @@ function isInterestingInsert(ins: InsertJson): boolean {
     nonDefault(ins.stereo_separation, 0) === null &&
     ins.enabled &&
     !ins.locked &&
-    ins.routes_to.length === 0 &&
+    !hasNonDefaultRoutes(ins.routes_to) &&
     !ins.slots.some((s) => s.plugin !== null)
   );
 }
@@ -244,7 +248,7 @@ function emitMixerInsert(lines: string[], ins: InsertJson): void {
   emitKv(lines, "stereo_separation", fmtFloat(nonDefault(ins.stereo_separation, 0)));
   if (!ins.enabled) lines.push("enabled: false");
   if (ins.locked) lines.push("locked: true");
-  if (ins.routes_to.length > 0) {
+  if (hasNonDefaultRoutes(ins.routes_to)) {
     lines.push(`routes_to: [${ins.routes_to.join(", ")}]`);
   }
   for (const slot of ins.slots) emitSlot(lines, slot);

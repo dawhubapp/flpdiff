@@ -115,10 +115,18 @@ const OP_INSERT_INPUT = 0x9a;
  */
 const OP_INSERT_FLAGS = 0xec;
 /**
- * Project-level routing bit-stream — one or more dense bool-byte
- * arrays. Collected at the top level; see `collectInsertRouting`.
+ * Project-level bool-byte stream before the first insert (meaning
+ * unknown; not routing). Collected by `collectInsertRouting` for
+ * byte-exact round trips.
  */
 const OP_INSERT_ROUTING = 0xe7;
+/**
+ * Per-insert route array: one byte per mixer position (127 on FL 20+),
+ * non-zero ⇔ this insert sends to that insert (0 = master). Sits near
+ * the end of the insert block, before `0x93`. PyFLP's `0xDB` moved here
+ * with FL's DATA+16 relocation.
+ */
+const OP_INSERT_ROUTES = 0xeb;
 /**
  * Project-level MixerParams blob. Carries all per-insert /
  * per-slot "MixerParams" records in a single payload. Record
@@ -807,6 +815,10 @@ export function buildMixerInserts(
     if (ev.opcode === OP_INSERT_INPUT && ev.kind === "u32" && pendingInsert.input === undefined) {
       inMixerSection = true;
       if (ev.value !== ROUTING_UNSET) pendingInsert.input = ev.value;
+      continue;
+    }
+    if (ev.opcode === OP_INSERT_ROUTES && ev.kind === "blob" && inMixerSection) {
+      pendingInsert.routes = [...ev.payload].flatMap((b, k) => (b !== 0 ? [k] : []));
       continue;
     }
     if (ev.opcode === OP_INSERT_FLAGS && ev.kind === "blob" && pendingInsert.flags === undefined) {
