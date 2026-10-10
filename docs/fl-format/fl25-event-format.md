@@ -250,8 +250,50 @@ bits  6..12      → mixer insert index (0..127)
 bits  0..5       → slot index (0..63)
 ```
 
-Decode: `insert = (dest >> 6) & 0x7F`, `slot = dest & 0x3F`.
-Encode: `dest = 0x2000 | (insert << 6) | slot`.
+**Correction (2026-10-10):** the destination is a MixerParams
+`channel_data` value (see `0xE1` and `src/model/mixer-insert.ts`):
+`base + (insert << 6) + slot`, base `0x2000` on FL ≤ 24.1 and `0x7000`
+on FL ≥ 24.2, where the last insert has its own block (`0xED40`). The
+fixed `0x2000` decode above put every FL 24.2+ target 64 inserts too high.
+In FL 24.2+ demo songs, clip names agreed with it 0% of the time; with the
+layout decode they agree about 97% of the time, and the rest are producer
+renames. Insert-level parameters use slot 0.
+
+The parameter word (bytes 8–9), from the names FL gives 1,511 clips:
+
+| param word | target |
+|---|---|
+| `0x8000 \| i` | plugin parameter `i`, native or VST, on the slot's plugin (mixer destination) or the channel's generator (channel destination) |
+| `0x1F00 + id`, mixer destination | MixerParams id: 192 volume, 193 pan, 194 stereo separation, 0 slot on/off, 1 slot mix, 64 + N send level to insert N, 208–226 EQ |
+| `id`, channel destination | channel parameter: 0 volume, 1 pan, 4 pitch, 15 formant shift, 16 pan offset, 17 volume multiplier, 19 Mod X offset, 771/772 arp time/gate |
+
+Write side (`src/mutations/automation.ts`): bytes 0–7 are zero and
+bytes 12–19 are 8 and 469 in every FL-made binding. New bindings join
+the `0xE3` block that sits just before the first channel.
+
+### `0xEA` automation points
+
+17-byte header `01000000 40000000 00 0400 0000 03000000`, then
+`u32 count`, then `count × 24` bytes:
+`{f64 delta, f64 value, f32 tension, u8 curve, 0, 0, u8 sign}`, then a
+112-byte trailer. The header and trailer are identical in more than 95% of
+clips. Facts the reader got wrong:
+
+- `delta` is in **beats** (quarter notes), not ticks. The last point × PPQ
+  equals the playlist clip length in 205 of 290 demo clips.
+- `sign` is 0 on the first point, then 1 / 2 / 0xFF for positive / zero
+  / negative tension. `curve` 0 is FL's default "single curve".
+- FL 26 renders: tension −0.5 on the end point starts slow and builds late,
+  and +0.5 rises early.
+
+### Automation channels
+
+All 123 automation channels in FL 25/26's shipped projects share one event
+order and almost all values. FL scales a clip's output to that
+channel's `0xDB` range: u32 lo at 0 and hi at 4, defaults 0 and 12800,
+so a point value `v` drives `lo + v * (hi - lo)` of the target's range. For
+insert volume the range is fader 0–125%, so FL's default fader is
+`v = 0.8` and `v = 1.0` is +5.6 dB (FL 26 render).
 
 Verified across 57/57 mixer-slot `0xE3` samples in the local
 producer corpus (2026-05-09, D-57). Cross-validated against
@@ -290,6 +332,16 @@ Reorganize v3 (next phase):
 - The 6 high bits of `destination` (`bits 14..15`, mask `0xC000`).
   Mostly zero in the corpus — single observed exception (`0x7481`,
   insert ~82) had bits 14 and 12 set; cause not yet investigated
+
+## `0xE9` playlist clip records — FL 26 is 88 bytes
+
+Record sizes: 32 (pre-FL-21), 60 (FL 21–24), 80 (FL 25), 88 (FL 26). FL 26
+writes the 80-byte layout plus `u32 0xFFFFFFFF` at byte 76 and 8 zero
+bytes. Detect the size by the `0x5000` pattern base at bytes 4–5 of every
+record (`clipRecordSize`), because lengths often divide by more than one
+size. Channel clips (audio, automation) have start/end offsets `-1.0f` and
+an `f32 1.0` at byte 52. Pattern clips have `0xFFFFFFFF` offsets and 0 there.
+Fixture: `tests/corpus/re_base/fl26/automation_resaved.flp`.
 
 ## `0xEE` TrackData — `grouped` flag at byte 47 + FL UI parent-inference
 

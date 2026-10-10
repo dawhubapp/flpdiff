@@ -4,6 +4,8 @@ Test FLP files live here. The layout:
 
 - `re_base/fl25/` — **committed.** Synthetic base FLPs saved from FL
   Studio 25.2.4 for parser regression. Used by the public test suite.
+- `re_base/fl26/` — **committed.** Synthetic projects written by flpdiff
+  and re-saved by FL Studio 26 (88-byte clip records, automation clips).
 - `local/` — **gitignored.** Drop your personal FLP files here for
   development-machine parser testing. Never commit real user projects.
   Suggested structure:
