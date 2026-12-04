@@ -7,11 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] — 2026-12-04
+
 ### Added
 
 - Node support: flpdiff now ships a JavaScript build (`dist/`, JS + `.d.ts`) next to
   its TypeScript source, so Node ≥ 22 can import it (`engines.node >=22`). Bun keeps
   resolving `src/*.ts` through a `bun` export condition.
+- FL Studio 26 projects: playlists with 88-byte clip records are read and written.
+- Mixer routing is read from the per-insert route array, with send levels and
+  sidechain-only routes.
+- Automation clips: `info` names what each one automates, and points carry exact ticks.
+
 ### Changed
 
 - The npm `flpdiff` command is now `dist/bin.js` with `#!/usr/bin/env node`
@@ -20,6 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with only Bun; a global `bun install -g flpdiff` without Node needs
   `bunx flpdiff` or Node 22+. `flpdiff git-setup` on a Bun-only machine writes
   the driver as `<bun> <…/dist/bin.js>`, and `git-verify` checks that form.
+- `info --format json`: effect slots report their real on/off state (it was
+  always `true`) and gain a `mix` field (dry/wet, 1.0 = fully wet).
 
 ### Added (library)
 
@@ -32,8 +41,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instead of `index.ts`, so it imports under Node 22+ as well as Bun. Before
   publishing it, its `flpdiff` dependency moves from `file:../..` to
   `^0.2.0` (0.1.3 was never published; its changes ship in 0.2.0).
+- Mutations (`flpdiff/mutations`, `flpdiff/mutations/automation`): insert volume
+  (in dB, on FL's measured fader curve), pan and routing; send levels and
+  sidechain-only routes; effect slot mix and on/off; automation clip writers; a
+  donor effect slot copied by its internal name, optionally at FL's defaults.
+
+### Fixed
+
+- Playlists of pre-FL 20 projects are read, and clips map to the right tracks on
+  199-track FL 12.5 playlists. Playlist track numbering follows the FL version, and
+  the clip record size is taken from the records themselves.
+- Mixer: records map to inserts the way FL does (master last), parameters land on
+  the right insert on FL 25, destinations are right on FL 24.2+, and the record
+  layout and channel routing match what FL 26 reads.
+- Effect slots are numbered the way FL does.
+- Legacy ASCII text from old `.fst` presets is re-encoded as UTF-16 for modern
+  projects.
+- FL factory data is looked up in the newest installed FL Studio.
 
 ## [0.1.3] — 2026-07-04
+
+Never published to npm; these changes first ship in 0.2.0.
 
 ### Added
 
@@ -141,8 +169,9 @@ personal corpus spanning FL 9 through 25:
 - **Rendered diff text vs reference**: MD5-identical output on 5 of 6
   real-world diff pairs; the 6th is the same VST-vendor edge case.
 
-[Unreleased]: https://github.com/dawhubapp/flpdiff/compare/v0.1.3...HEAD
-[0.1.3]: https://github.com/dawhubapp/flpdiff/compare/v0.1.2...v0.1.3
+[Unreleased]: https://github.com/dawhubapp/flpdiff/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/dawhubapp/flpdiff/compare/v0.1.2...v0.2.0
+[0.1.3]: https://github.com/dawhubapp/flpdiff/compare/v0.1.2...c225d4f
 [0.1.2]: https://github.com/dawhubapp/flpdiff/releases/tag/v0.1.2
 [0.1.1]: https://github.com/dawhubapp/flpdiff/releases/tag/v0.1.1
 [0.1.0]: https://github.com/dawhubapp/flpdiff/releases/tag/v0.1.0
