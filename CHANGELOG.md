@@ -28,6 +28,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `flpdiff/reorganize`, `flpdiff/summary`, `flpdiff/fl-paths`, `flpdiff/model/*`,
   `flpdiff/parser/*`. Each also has a `default` entry, so `require("flpdiff")`
   works in Node 22.12+ (Node can `require()` ES modules).
+- `@dawhub/flp-parser` (not yet on npm) now ships `index.js` + `index.d.ts`
+  instead of `index.ts`, so it imports under Node 22+ as well as Bun. Before
+  publishing it, its `flpdiff` dependency moves from `file:../..` to
+  `^0.2.0` (0.1.3 was never published; its changes ship in 0.2.0).
 
 ## [0.1.3] — 2026-07-04
 
