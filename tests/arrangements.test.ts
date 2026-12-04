@@ -103,9 +103,9 @@ describe("decodeClips — binary-format unit tests (crafted payloads)", () => {
     expect(decodeClips(new Uint8Array(0))).toEqual([]);
   });
 
-  test("payload size not a multiple of 80 or 32 → empty array", () => {
-    expect(decodeClips(new Uint8Array(37))).toEqual([]);
-    expect(decodeClips(new Uint8Array(79))).toEqual([]);
+  test("payload that fits no record size throws instead of guessing (issue #2)", () => {
+    expect(() => decodeClips(new Uint8Array(37))).toThrow(/37 bytes/);
+    expect(() => decodeClips(new Uint8Array(79))).toThrow(/79 bytes/);
   });
 
   test("80-byte record (FL 21+/25) decodes all core fields", () => {
@@ -139,7 +139,9 @@ describe("decodeClips — binary-format unit tests (crafted payloads)", () => {
     const buf = new Uint8Array(160);
     const view = new DataView(buf.buffer);
     view.setUint32(0, 0, true);
+    view.setUint16(4, 20480, true); // pattern_base, which every real record carries
     view.setUint32(80, 480, true);
+    view.setUint16(84, 20480, true);
     const clips = decodeClips(buf);
     expect(clips.length).toBe(2);
     expect(clips[0]!.position).toBe(0);

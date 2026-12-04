@@ -1,4 +1,5 @@
-import type { FLPEvent } from "./event.ts";
+import { type FLPEvent, flpEvent } from "./event.ts";
+import { FLPParseError } from "./errors.ts";
 import { decodeUtf16LeBytes, decodeUtf8Bytes } from "./primitives.ts";
 import { decodeVSTWrapper } from "./vst-wrapper.ts";
 import { type Channel, classifyChannelKind, unpackRGBA, decodeLevels, decodeAutomationPoints } from "../model/channel.ts";
@@ -1054,6 +1055,16 @@ const PLAYLIST_PATTERN_BASE = 20480;
  * "clips actually visible on tracks" so downstream diffs don't
  * churn on orphans.
  */
+/**
+ * Absolute byte offset of `events[index]` in the file: the FLhd chunk
+ * (4 + 4 + 6 bytes) and the FLdt chunk header (4 + 4) come first.
+ */
+function eventByteOffset(events: readonly FLPEvent[], index: number): number {
+  let offset = 22;
+  for (let i = 0; i < index; i++) offset += flpEvent.measure(events[i]!).size;
+  return offset;
+}
+
 export function buildArrangements(
   events: readonly FLPEvent[],
   channels: readonly { iid: number }[] = [],
@@ -1095,7 +1106,7 @@ export function buildArrangements(
   const isArrangementScoped = (opcode: number): boolean =>
     opcode === OP_PLAYLIST || opcode === OP_TRACK_DATA || opcode === OP_TIMEMARKER_POSITION;
 
-  for (const ev of events) {
+  for (const [index, ev] of events.entries()) {
     if (ev.opcode === OP_ARRANGEMENT_NEW && ev.kind === "u16") {
       flushMarker();
       current = { id: ev.value, tracks: [], clips: [], timemarkers: [] };
@@ -1125,7 +1136,22 @@ export function buildArrangements(
       continue;
     }
     if (ev.opcode === OP_PLAYLIST && ev.kind === "blob") {
-      for (const clip of decodeClips(ev.payload, clipRecordSize)) {
+      let clips;
+      try {
+        clips = decodeClips(ev.payload, clipRecordSize);
+      } catch (e) {
+        throw new FLPParseError(
+          {
+            schemaName: "PlaylistClips",
+            byteOffsetAbsolute: eventByteOffset(events, index),
+            opcode: ev.opcode,
+            eventIndex: index,
+            nestingPath: [`events[${index}]`, "PlaylistClips"],
+          },
+          e,
+        );
+      }
+      for (const clip of clips) {
         if (keepClip(clip)) current.clips.push(clip);
       }
       continue;

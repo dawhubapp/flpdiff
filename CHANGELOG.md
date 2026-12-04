@@ -48,6 +48,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- FL 26 playlists were read as 32-byte clip records, inventing hundreds of
+  zero-length clips ([#2](https://github.com/dawhubapp/flpdiff/issues/2)). Clip
+  records are now read at 88 bytes, and a playlist whose records fit no known
+  layout fails the parse with an `FLPParseError` pointing at the event, instead of
+  being decoded at whatever size happens to divide it.
 - Playlists of pre-FL 20 projects are read, and clips map to the right tracks on
   199-track FL 12.5 playlists. Playlist track numbering follows the FL version, and
   the clip record size is taken from the records themselves.

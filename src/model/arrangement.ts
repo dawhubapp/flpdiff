@@ -45,7 +45,8 @@ export type Clip = {
  * the pattern base every record carries; `preferredRecordSize` (from the
  * FL version) is tried first.
  *
- * Returns an empty array for malformed payloads.
+ * Returns an empty array for an empty payload, and throws when the records
+ * fit no known layout: guessing another size invents clips (issue #2).
  */
 /** Every clip record carries this pattern base at bytes 4-5. */
 const CLIP_PATTERN_BASE = 0x5000;
@@ -69,19 +70,33 @@ export function clipRecordSizeForVersion(meta: { version?: { major: number } } |
   return 32;
 }
 
-/** Record size of a `0xE9` payload, or 0 when no size fits. */
+/**
+ * Record size of a `0xE9` payload, or 0 when no size fits.
+ *
+ * The record contents decide: FL 20.99 saves FL 21-format 60-byte records,
+ * and payload lengths often divide by more than one size. Records without
+ * the pattern base (FL 9's 32-byte ones) are taken only at the size the FL
+ * version asks for, or at 32 when the version is unknown; any other size
+ * would be a guess (issue #2: FL 26's 88-byte records read as 32-byte ones).
+ */
 export function clipRecordSize(payload: Uint8Array, preferredRecordSize?: number): number {
-  // The record contents decide: FL 20.99 saves FL 21-format 60-byte records,
-  // and payload lengths often divide by more than one size.
+  if (payload.byteLength === 0) return 0;
   const sizes = [preferredRecordSize, 88, 80, 60, 32].filter((s): s is number => s !== undefined);
   const valid = sizes.find((s) => recordsValid(payload, s));
   if (valid !== undefined) return valid;
-  return sizes.find((s) => payload.byteLength > 0 && payload.byteLength % s === 0) ?? 0;
+  const fallback = preferredRecordSize ?? 32;
+  return payload.byteLength % fallback === 0 ? fallback : 0;
 }
 
 export function decodeClips(payload: Uint8Array, preferredRecordSize?: number): Clip[] {
+  if (payload.byteLength === 0) return [];
   const recordSize = clipRecordSize(payload, preferredRecordSize);
-  if (recordSize === 0 || payload.byteLength === 0) return [];
+  if (recordSize === 0) {
+    const expected = preferredRecordSize === undefined ? "" : `; this FL version writes ${preferredRecordSize}-byte records`;
+    throw new Error(
+      `playlist clip records (${payload.byteLength} bytes) fit no known layout (88, 80, 60 or 32 bytes per clip)${expected}`,
+    );
+  }
   const out: Clip[] = [];
   const view = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
   for (let p = 0; p + recordSize <= payload.byteLength; p += recordSize) {
