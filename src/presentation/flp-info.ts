@@ -16,6 +16,7 @@
  */
 import type { FLPProject } from "../parser/flp-project.ts";
 import type { Channel, RGBA, ChannelPlugin } from "../model/channel.ts";
+import type { PluginFormat } from "../parser/vst-wrapper.ts";
 import type { MixerInsert, MixerSlot } from "../model/mixer-insert.ts";
 import type { Pattern, Note } from "../model/pattern.ts";
 import type { ProjectMetadata } from "../model/metadata.ts";
@@ -41,6 +42,8 @@ type PluginJson = {
   internal_name?: string | null;
   vendor: string | null;
   is_vst: boolean;
+  /** Hosting format of a wrapped plugin. Absent for native plugins. */
+  format?: PluginFormat;
   state: null;
 };
 
@@ -291,6 +294,9 @@ function pluginToJson(plugin: ChannelPlugin | undefined): PluginJson | null {
     internal_name: plugin.internalName ?? null,
     vendor,
     is_vst: isVst,
+    // Only emitted for wrapped plugins whose identity record we decoded, so
+    // native-plugin output stays byte-identical to the Python adapter.
+    ...(isVst && plugin.format !== undefined ? { format: plugin.format } : {}),
     state: null,
   };
 }
@@ -324,6 +330,7 @@ function slotPluginToJson(slot: MixerSlot): PluginJson | null {
     internal_name: slot.internalName ?? null,
     vendor: isVst ? slot.pluginVendor ?? null : null,
     is_vst: isVst,
+    ...(isVst && slot.pluginFormat !== undefined ? { format: slot.pluginFormat } : {}),
     state: null,
   };
 }

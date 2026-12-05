@@ -18,26 +18,32 @@
  */
 export type ChannelKind = "sampler" | "instrument" | "layer" | "automation" | "unknown";
 
+import type { PluginFormat } from "../parser/vst-wrapper.ts";
+
 /**
  * Plugin hosted on a channel.
  *
  * `internalName` is always set — it's FL's identifier for the plugin's
  * wrapper class, sourced from opcode `0xC9`. For FL-native plugins it
  * equals the plugin's display name (e.g. `"Fruity Parametric EQ 2"`).
- * For VST-hosted plugins it's `"Fruity Wrapper"` (FL's generic VST
- * host class).
+ * For VST/CLAP-hosted plugins it's `"Fruity Wrapper"` (FL's generic
+ * external-plugin host class).
  *
- * `name` and `vendor` are populated ONLY when the plugin is a VST
- * (internalName === `"Fruity Wrapper"`) — decoded from the `0xD5`
- * plugin-state blob's id-length-value record stream. See
- * `parser/vst-wrapper.ts`.
+ * `name`, `vendor` and `format` are populated ONLY when the plugin is
+ * hosted in a wrapper (internalName === `"Fruity Wrapper"`) — decoded
+ * from the `0xD5` plugin-state blob's id-length-value record stream.
+ * See `parser/vst-wrapper.ts`.
  */
 export type ChannelPlugin = {
   internalName: string;
-  /** VST display name (e.g. `"Serum"`). Set only for VST plugins. */
+  /** VST/CLAP display name (e.g. `"Serum"`). Set only for wrapped plugins. */
   name?: string;
-  /** VST vendor string (e.g. `"Xfer Records"`). Set only for VSTs. */
+  /** VST/CLAP vendor string (e.g. `"Xfer Records"`). Set only for wrapped plugins. */
   vendor?: string;
+  /** Hosting format, from the wrapper's identity record. */
+  format?: PluginFormat;
+  /** CLAP plugin id (wrapper record 58). Only set when `format === "clap"`. */
+  clapId?: string;
 };
 
 /**
