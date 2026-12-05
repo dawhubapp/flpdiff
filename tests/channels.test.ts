@@ -164,11 +164,12 @@ describe("Channel-hosted plugin (opcode 0xC9)", () => {
     // Channel 0 is the default sampler — no plugin
     expect(channels[0]!.plugin).toBeUndefined();
     // Channel 1 is Serum — VST wrapper decoded to expose the real
-    // VST name and vendor from the 0xD5 state blob.
+    // VST name, vendor and hosting format from the 0xD5 state blob.
     expect(channels[1]!.plugin).toEqual({
       internalName: "Fruity Wrapper",
       name: "Serum",
       vendor: "Xfer Records",
+      format: "vst3",
     });
   });
 });

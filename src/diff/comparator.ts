@@ -373,15 +373,22 @@ function channelLabelWithSample(ch: ChannelJson): string {
 /**
  * Render a plugin identity the way a user would say it out loud.
  *
+ *   - CLAP with vendor: `"'Pro-Q 4' (FabFilter, CLAP)"`.
  *   - VSTs with vendor: `"'Serum' (Xfer Records, VST)"`.
  *   - VSTs without vendor: `"'Serum' (VST)"`.
  *   - Native FL plugins: the name alone (`"Fruity Limiter"`).
+ *
+ * CLAP is called out by name because swapping CLAP ↔ VST3 while keeping the
+ * same product is a real workflow (state stays compatible); labelling both
+ * "VST" made that read as a plugin replacement. VST2/VST3 keep the
+ * historical "VST" label so existing diff output is unchanged.
  */
 function pluginDisplayLabel(p: PluginJson): string {
   const name = p.name || "unknown plugin";
   if (p.is_vst) {
-    if (p.vendor) return `'${name}' (${p.vendor}, VST)`;
-    return `'${name}' (VST)`;
+    const host = p.format === "clap" ? "CLAP" : "VST";
+    if (p.vendor) return `'${name}' (${p.vendor}, ${host})`;
+    return `'${name}' (${host})`;
   }
   return name;
 }
