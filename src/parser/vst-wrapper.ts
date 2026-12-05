@@ -28,6 +28,12 @@
  *   54 Name          UTF-8 VST display name — THE FIELD WE WANT
  *   55 PluginPath    UTF-8 DLL/VST3 path on disk
  *   56 Vendor        UTF-8 vendor name — ALSO WANTED
+ *   58 ClapId        UTF-8 CLAP plugin id (e.g. `"com.FabFilter.Pro-Q.4"`)
+ *
+ * Which identity record is present tells the hosting format: 58 → CLAP,
+ * 52 → VST3, 51 → VST2. The 4-byte `type` header does NOT carry it — FL 26
+ * writes 12 for all three (verified on 66 CLAP + 67 VST3 + 6 VST2
+ * instances across real projects).
  *
  * For a native FL plugin, `0xD5` is NOT this record stream — it's
  * plugin-specific state. This decoder is intended to be called ONLY
@@ -39,6 +45,11 @@ const VST_EVENT_ID_NAME = 54;
 const VST_EVENT_ID_VENDOR = 56;
 const VST_EVENT_ID_PLUGIN_PATH = 55;
 const VST_EVENT_ID_FOURCC = 51;
+const VST_EVENT_ID_GUID = 52;
+const VST_EVENT_ID_CLAP_ID = 58;
+
+/** Hosting format of a `Fruity Wrapper` plugin, from its identity record. */
+export type PluginFormat = "vst2" | "vst3" | "clap";
 
 const RECORD_HEADER_BYTES = 12; // 4-byte id + 8-byte length
 
@@ -47,10 +58,14 @@ export type VSTWrapperInfo = {
   name?: string;
   /** UTF-8 vendor string (e.g. `"Xfer Records"`). */
   vendor?: string;
-  /** Path to the DLL / VST3 bundle on the user's machine. */
+  /** Path to the DLL / VST3 bundle / CLAP bundle on the user's machine. */
   pluginPath?: string;
-  /** Four-character VST identifier (e.g. `"XfrX"` for Serum). Absent for VST3 and Waveshell. */
+  /** Four-character VST identifier (e.g. `"XfrX"` for Serum). Absent for VST3, CLAP and Waveshell. */
   fourCC?: string;
+  /** CLAP plugin id (e.g. `"com.FabFilter.Pro-Q.4"`). Absent for VST2/VST3. */
+  clapId?: string;
+  /** Hosting format, derived from which identity record the wrapper carries. */
+  format?: PluginFormat;
   /** First byte of the `type` header — the FL serialization marker. */
   marker?: number;
 };
@@ -58,9 +73,9 @@ export type VSTWrapperInfo = {
 const UTF8 = new TextDecoder("utf-8", { fatal: false });
 
 /**
- * Parse a VST-wrapper payload, extracting name / vendor / plugin path.
- * Returns an empty-ish object if the payload doesn't match the
- * record-stream shape (e.g. it's a native-plugin state blob).
+ * Parse a VST-wrapper payload, extracting name / vendor / plugin path /
+ * hosting format. Returns an empty-ish object if the payload doesn't match
+ * the record-stream shape (e.g. it's a native-plugin state blob).
  *
  * Intentionally defensive: malformed records are skipped, never throw.
  * A single corrupt record shouldn't torpedo the whole channel walk.
@@ -70,6 +85,7 @@ export function decodeVSTWrapper(payload: Uint8Array): VSTWrapperInfo {
   if (payload.byteLength < 4) return info;
 
   info.marker = payload[0];
+  let sawGuid = false;
 
   const view = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
   let pos = 4;
@@ -101,11 +117,21 @@ export function decodeVSTWrapper(payload: Uint8Array): VSTWrapperInfo {
       case VST_EVENT_ID_FOURCC:
         info.fourCC = UTF8.decode(data);
         break;
+      case VST_EVENT_ID_GUID:
+        sawGuid = true;
+        break;
+      case VST_EVENT_ID_CLAP_ID:
+        info.clapId = UTF8.decode(data);
+        break;
       // Unknown / uninteresting ids are skipped silently.
     }
 
     pos = dataStart + len;
   }
+
+  if (info.clapId !== undefined) info.format = "clap";
+  else if (info.fourCC !== undefined) info.format = "vst2";
+  else if (sawGuid) info.format = "vst3";
 
   return info;
 }

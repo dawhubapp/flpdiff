@@ -138,7 +138,7 @@ output on all five FL 25 public fixtures.
 | `0xC9` | DATA (varint + bytes) | Plugin internal class name | Null-terminated UTF-16LE | FL's identifier for the plugin's wrapper class. For native plugins (e.g. mixer-slot Fruity EQ 2) this matches the display name. For VST-wrapped channel-hosted plugins the payload is `"Fruity Wrapper"` (generic FL VST host); the real VST name (`"Serum"`, etc.) lives inside the `0xD5` plugin-state blob — see below. Sampler channels emit an empty `0xC9` as a placeholder — walkers should treat zero-length payloads as "no plugin". |
 | `0xE9` | DATA (varint + bytes) | Arrangement playlist clips | Dense array of 80-byte records (FL 25.x), 60-byte records (FL 21.0 – 24.x), or 32-byte records (pre-FL-21) | **Simply absent when the arrangement has no clips** — the empty-playlist case produces no event rather than a zero-record blob. Each FL 25 record: `uint32 position`, `uint16 pattern_base` (always 20480), `uint16 item_index`, `uint32 length`, `uint16 track_rvidx` (stored reversed), `uint16 group`, `uint16 _u1` (always 120), `uint16 item_flags` (always 0x0040; high byte 0x80 = selected), 4 bytes `_u2` (always `40 64 80 80`), `float32 start_offset` (NaN/0xFFFFFFFF for pattern clips, -1.0f for audio), `float32 end_offset` (same), `uint32 clip_id` (per-arrangement sequential, unique), 28 reserved zero bytes, `float64 scale` (1.0 at offset 64), 8 trailing zero bytes. FL 21–24.x layout matches bytes 0–35 then ends; FL 24-and-earlier `_u3` region was only 28 bytes (total 60). Three formats coexist; decoder picks size from FL major version (≥25 → 80, ≥21 → 60, else 32) since 80 and 60 are co-divisible at multiples of 240. Wrong size = FL parses misaligned, displays zero-length clips, crashes on playback (fixed in mutations 67c618a; truth fixture: FL 25.2.5 hand-saved). TS parser previously had `0xD9` hard-coded (wrong); the parity harness on `tests/corpus/local/` surfaced it. |
 | `0xDB` | DATA (varint + bytes) | Channel Levels struct | 24-byte fixed record | One per channel on FL 25 (pre-FL-25 saves emit Levels at `0xCB`, but `0xCB` is taken by Name; FL 25 relocates Levels to `0xDB`). Fields: `int32 pan`, `uint32 volume`, `int32 pitch_shift`, `uint32 filter_mod_x`, `uint32 filter_mod_y`, `uint32 filter_type`. Default values `{pan: 6400, volume: 10000, pitch_shift: 0, filter_mod_x: 256, filter_mod_y: 0, filter_type: 0}` — Python's `flp-info` exposes these as normalized floats `volume/12800 = 0.78125` and `pan/6400 = 1.0`. |
-| `0xD5` | DATA (varint + bytes) | Plugin state blob | Plugin-specific binary | For **VST-wrapped** plugins (internalName `"Fruity Wrapper"`) the payload is the FL VST-wrapper record stream: 4-byte `type` header (first byte = FL serialization marker, one of 6/8/9/10/11/12), then repeating `{uint32 id, uint64 len, N bytes data}` records. Relevant record ids: 54=Name (UTF-8), 56=Vendor (UTF-8), 55=PluginPath, 51=FourCC, 52=GUID, 53=State (opaque preset data). For **native** FL plugins (e.g. Fruity Parametric EQ 2) the payload is plugin-specific state — the VST-wrapper record format does not apply; decode per-plugin. |
+| `0xD5` | DATA (varint + bytes) | Plugin state blob | Plugin-specific binary | For **externally-hosted** plugins (internalName `"Fruity Wrapper"`) the payload is the FL wrapper record stream: 4-byte `type` header (first byte = FL serialization marker, one of 6/8/9/10/11/12), then repeating `{uint32 id, uint64 len, N bytes data}` records. Relevant record ids: 54=Name (UTF-8), 56=Vendor (UTF-8), 55=PluginPath, 51=FourCC (VST2), 52=GUID (VST3), 53=State (opaque preset data), 58=ClapId (UTF-8, CLAP). The hosting format comes from which identity record is present — see §3.4. For **native** FL plugins (e.g. Fruity Parametric EQ 2) the payload is plugin-specific state — the wrapper record format does not apply; decode per-plugin. |
 | `0xE0` | DATA (varint + bytes) | Pattern notes (FL 25) | Dense array of 24-byte records | FL 25 emits pattern notes at `0xE0`; pre-FL-25 saves emit them at `0xD0` (another FL 25 +16 relocation, also seen with track data). Each record: `uint32 position`, `uint16 flags`, `uint16 rack_channel`, `uint32 length`, `uint16 key`, `uint16 group`, `uint8 fine_pitch`, `uint8 _reserved`, `uint8 release`, `uint8 midi_channel`, `uint8 pan`, `uint8 velocity`, `uint8 mod_x`, `uint8 mod_y`. All lengths in PPQ ticks. |
 | `0xC4` | DATA (varint + bytes) | Channel sample path | Null-terminated UTF-16LE | Full library path for the current channel's sample, e.g. `"%FLStudioFactoryData%/Data/Patches/Packs/Drums/Kicks/909 Kick.wav\0"`. Absent when the channel has no sample loaded (non-sampler kinds, or samplers before a file is dragged in). Scoped to the channel opened by the most-recent `0x40`. |
 | `0xC7` | DATA (varint + bytes) | FL version (ASCII) | Null-terminated ASCII | `"25.2.4.4960\0"`, 12 bytes on FL 25.2.4. Duplicated by the UTF-16 banner at `0xC0` — the two strings serve different consumers. |
@@ -186,6 +186,28 @@ The parser treats all remaining opcodes as opaque (byte-range rule +
 FL25 overrides), carrying their raw payload bytes through as
 `Uint8Array`. This is sufficient for round-trip fidelity. Semantic
 interpretation grows event-by-event as needs arise.
+
+### 3.4 Wrapper identity records → hosting format
+
+A `0xD5` blob for a `"Fruity Wrapper"` plugin is an id/length/value
+record stream (§3.2). Exactly one identity record identifies the hosted
+binary, and its id is what tells CLAP from VST:
+
+| Record id | Meaning | Hosting format |
+|-----------|---------|----------------|
+| `58` | CLAP plugin id, UTF-8 (e.g. `com.FabFilter.Pro-Q.4`) | `clap` |
+| `52` | VST3 class GUID, 16 raw bytes | `vst3` |
+| `51` | VST2 four-character id, UTF-8 | `vst2` |
+
+The 4-byte `type` header is **not** the discriminator: FL 26 writes `12`
+for VST2, VST3 and CLAP alike. Verified on 66 CLAP + 67 VST3 + 6 VST2
+instances spanning FL 26.1.3 and 26.1.6 saves; an instance carrying both
+`52` and `58` is treated as CLAP (the 58 id is authoritative).
+
+CLAP and VST3 builds of the same product share an id-independent state
+payload, so a CLAP → VST3 swap keeps parameter data — that is why flpdiff
+labels the two formats separately in plugin-swap messages rather than
+reporting an unrelated-plugin replacement.
 
 ---
 
@@ -401,6 +423,16 @@ Future additions to this spec should follow the same pattern:
   instead of just the generic wrapper label. Native-plugin `0xD5`
   payloads (e.g. Fruity EQ 2) are left opaque — the record-stream
   shape does not apply to them.
+- **2026-12-05** — Added wrapper record **58 = CLAP plugin id**, and
+  derive the hosting format from which identity record is present
+  (58 → CLAP, 52 → VST3, 51 → VST2). Corrects a wrong earlier
+  assumption that the `type` header discriminates formats: on FL 26 it
+  is `12` for all three, so only the record ids are reliable. Verified
+  on 66 CLAP + 67 VST3 + 6 VST2 instances across FL 26.1.3 / 26.1.6
+  saves; committed fixture `tests/corpus/re_base/fl26/clap_one_proq4.flp`
+  covers a single CLAP slot. Diff output now names CLAP explicitly so a
+  CLAP ↔ VST3 migration of the same product does not read as swapping to
+  an unrelated plugin.
 
 ### Parity-harness corrections — 2026-04-19 (end of day)
 
