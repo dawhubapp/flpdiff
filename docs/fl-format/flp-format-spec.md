@@ -190,14 +190,30 @@ interpretation grows event-by-event as needs arise.
 ### 3.4 Wrapper identity records → hosting format
 
 A `0xD5` blob for a `"Fruity Wrapper"` plugin is an id/length/value
-record stream (§3.2). Exactly one identity record identifies the hosted
-binary, and its id is what tells CLAP from VST:
+record stream (§3.2). Identity records identify the hosted binary, and
+they **can coexist** — real VST2 plugins often carry both `51` and `52`.
+Precedence is `58` > `51` > `52`:
 
 | Record id | Meaning | Hosting format |
 |-----------|---------|----------------|
 | `58` | CLAP plugin id, UTF-8 (e.g. `com.FabFilter.Pro-Q.4`) | `clap` |
-| `52` | VST3 class GUID, 16 raw bytes | `vst3` |
 | `51` | VST2 four-character id, UTF-8 | `vst2` |
+| `52` | VST3 class GUID, 16 raw bytes | `vst3` |
+
+Record `52` is shared by non-VST3 hosts, so its presence alone is not
+enough. Two shapes must be handled:
+
+- **All-zero `51`** — Audio Units and other non-VST2 hosts write four
+  zero bytes here. Treat it as "no VST2 identity" and fall through to `52`.
+- **`52` without a path record (`55`)** — this is the Audio Unit shape.
+  AU plugins carry a component triple (e.g. `aufx`/`Fclp`) in `52` and no
+  path, whereas every VST3 instance carries a `.vst3` path. Note the bytes
+  themselves are not a reliable signal: real VST3 ids are often printable
+  ASCII too (`XTSVsfsXerum` for Serum), so byte shape cannot be used.
+
+When no identity is confirmed, `format` stays **undefined** rather than
+guessing. AU support (`format: "au"`) is deliberately deferred until it is
+confirmed against FL saves.
 
 The 4-byte `type` header is **not** the discriminator: FL 26 writes `12`
 for VST2, VST3 and CLAP alike. Verified on 66 CLAP + 67 VST3 + 6 VST2

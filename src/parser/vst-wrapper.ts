@@ -114,10 +114,19 @@ export function decodeVSTWrapper(payload: Uint8Array): VSTWrapperInfo {
       case VST_EVENT_ID_PLUGIN_PATH:
         info.pluginPath = UTF8.decode(data);
         break;
-      case VST_EVENT_ID_FOURCC:
-        info.fourCC = UTF8.decode(data);
+      case VST_EVENT_ID_FOURCC: {
+        // Audio Units and other non-VST2 hosts put an all-zero FourCC here.
+        // Treat it as "no VST2 identity" so the format inference below does
+        // not mislabel them as vst2.
+        const id = UTF8.decode(data);
+        if (!isAllZeroBytes(data)) info.fourCC = id;
         break;
+      }
       case VST_EVENT_ID_GUID:
+        // Record 52 is shared with Audio Units, which store an AU component
+        // triple here. AU plugins also have no path record, so that
+        // combination is what separates them — not the byte shape (real VST3
+        // ids are often printable ASCII like `XTSVsfsXerum`).
         sawGuid = true;
         break;
       case VST_EVENT_ID_CLAP_ID:
@@ -129,9 +138,19 @@ export function decodeVSTWrapper(payload: Uint8Array): VSTWrapperInfo {
     pos = dataStart + len;
   }
 
+  // Identity records can coexist (real VST2 plugins often carry both 51 and
+  // 52). Precedence: CLAP id > VST2 FourCC > VST3 GUID.
   if (info.clapId !== undefined) info.format = "clap";
   else if (info.fourCC !== undefined) info.format = "vst2";
-  else if (sawGuid) info.format = "vst3";
+  else if (sawGuid && info.pluginPath !== undefined) info.format = "vst3";
+  // A record 52 without a path is an Audio Unit (or another non-VST3 host we
+  // cannot name yet), so `format` stays undefined rather than claiming vst3.
 
   return info;
+}
+
+/** True when every byte is zero — the FourCC placeholder non-VST2 hosts write. */
+function isAllZeroBytes(data: Uint8Array): boolean {
+  for (const b of data) if (b !== 0) return false;
+  return true;
 }

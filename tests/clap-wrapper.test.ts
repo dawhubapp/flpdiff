@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 
 import { parseFLPFile } from "../src/parser/flp-project.ts";
 import { decodeVSTWrapper } from "../src/parser/vst-wrapper.ts";
+import { toFlpInfoJson } from "../src/presentation/flp-info.ts";
 import type { MixerSlot } from "../src/model/mixer-insert.ts";
 
 /**
@@ -12,11 +13,12 @@ import type { MixerSlot } from "../src/model/mixer-insert.ts";
  * id/len64/data records) so the decoder's format inference is covered
  * without depending on a fixture for every shape.
  *
- * The committed fixture `corpus/re_base/fl26/clap_one_proq4.flp` is a real
+ * The committed fixture `corpus/re_base/fl25/clap_one_proq4.flp` is a real
  * FabFilter Pro-Q 4 CLAP slot spliced into `base_one_insert.flp` with
  * `extractPluginSlotScope(donor, "Fruity Wrapper", { insert: 1, slot: 0 })`
- * + `craftPluginFixture` from `src/synth/craft-plugin-fixture.ts`. The
- * donor was an FL 26.1.3 save; only this one slot's events were copied.
+ * + `craftPluginFixture` from `src/synth/craft-plugin-fixture.ts`. The donor
+ * slot came from an FL 26.1.3 save, but the file shell (and its version
+ * banner) is FL 25.2.4, so it lives under `fl25/`.
  */
 
 const RECORD_HEADER = 12;
@@ -58,8 +60,10 @@ describe("decodeVSTWrapper — hosting format from identity record", () => {
     expect(info.name).toBe("Pro-Q 4");
   });
 
-  test("record 52 marks VST3 (no CLAP id, no FourCC)", () => {
-    const info = decodeVSTWrapper(wrapper(record(52, VST3_GUID), record(54, "Serum2")));
+  test("record 52 + a plugin path marks VST3", () => {
+    const info = decodeVSTWrapper(
+      wrapper(record(52, VST3_GUID), record(54, "Serum2"), record(55, "/Library/Audio/Plug-Ins/VST3/Serum2.vst3")),
+    );
     expect(info.format).toBe("vst3");
     expect(info.clapId).toBeUndefined();
   });
@@ -79,12 +83,60 @@ describe("decodeVSTWrapper — hosting format from identity record", () => {
     const info = decodeVSTWrapper(wrapper(record(54, "Mystery")));
     expect(info.format).toBeUndefined();
   });
+
+  test("all-zero FourCC is treated as absent, not as a VST2 id", () => {
+    const info = decodeVSTWrapper(wrapper(record(51, new Uint8Array(4)), record(54, "NoId")));
+    expect(info.fourCC).toBeUndefined();
+    expect(info.format).toBeUndefined();
+  });
+
+  test("AU shape: zero FourCC + component triple in 52 + no path leaves format undefined", () => {
+    // Audio Units write a zero FourCC, an ASCII component triple (e.g.
+    // `aufx`/`Fclp`/`appl`) in record 52, and no path record. AU support is
+    // deferred, so the format must stay unset rather than claiming vst3.
+    const auTriple = new Uint8Array([
+      ...new TextEncoder().encode("aufx"),
+      ...new TextEncoder().encode("Fclp"),
+      ...new TextEncoder().encode("appl"),
+      0, 0, 0, 0,
+    ]);
+    const info = decodeVSTWrapper(wrapper(record(51, new Uint8Array(4)), record(52, auTriple), record(54, "FreeClip")));
+    expect(info.fourCC).toBeUndefined();
+    expect(info.format).toBeUndefined();
+  });
+
+  test("51 + 52 coexist on real VST2 plugins: FourCC wins", () => {
+    const info = decodeVSTWrapper(
+      wrapper(record(51, "XfrX"), record(52, VST3_GUID), record(54, "Serum")),
+    );
+    expect(info.format).toBe("vst2");
+    expect(info.fourCC).toBe("XfrX");
+  });
+
+  test("zero FourCC + record 52 + path falls through to vst3", () => {
+    const info = decodeVSTWrapper(
+      wrapper(
+        record(51, new Uint8Array(4)),
+        record(52, VST3_GUID),
+        record(54, "SomeVst3"),
+        record(55, "/Library/Audio/Plug-Ins/VST3/SomeVst3.vst3"),
+      ),
+    );
+    expect(info.format).toBe("vst3");
+  });
+
+  test("record 52 without a path stays undefined (AU shape)", () => {
+    // Audio Units carry record 52 but no path record; naming them vst3 would
+    // be wrong, and AU support is deferred.
+    const info = decodeVSTWrapper(wrapper(record(52, VST3_GUID), record(54, "FreeClip")));
+    expect(info.format).toBeUndefined();
+  });
 });
 
-const FL26_CORPUS = resolve(import.meta.dir, "./corpus/re_base/fl26");
+const FL25_CORPUS = resolve(import.meta.dir, "./corpus/re_base/fl25");
 
 function clapSlots(): MixerSlot[] {
-  const buf = readFileSync(resolve(FL26_CORPUS, "clap_one_proq4.flp"));
+  const buf = readFileSync(resolve(FL25_CORPUS, "clap_one_proq4.flp"));
   const project = parseFLPFile(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
   return project.inserts.flatMap((i) => i.slots).filter((s) => s.hasPlugin === true);
 }
@@ -99,5 +151,18 @@ describe("CLAP plugin slot (clap_one_proq4.flp fixture)", () => {
     expect(slot.pluginClapId).toBe("com.FabFilter.Pro-Q.4");
     expect(slot.pluginVstName).toBe("Pro-Q 4");
     expect(slot.pluginVendor).toBe("FabFilter");
+  });
+
+  test("JSON output exposes format for the CLAP slot only", () => {
+    const buf = readFileSync(resolve(FL25_CORPUS, "clap_one_proq4.flp"));
+    const project = parseFLPFile(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
+    const json = toFlpInfoJson(project);
+    const slotPlugins = json.mixer.inserts.flatMap((i) => i.slots).flatMap((s) => (s.plugin ? [s.plugin] : []));
+    const clap = slotPlugins.find((p) => p.format === "clap");
+    expect(clap).toMatchObject({ name: "Pro-Q 4", vendor: "FabFilter", is_vst: true, format: "clap" });
+    // The baseline's native EQ slot must not gain a format field.
+    const native = slotPlugins.find((p) => p.is_vst === false);
+    expect(native).toBeDefined();
+    expect(native!.format).toBeUndefined();
   });
 });

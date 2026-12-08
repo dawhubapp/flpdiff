@@ -393,6 +393,14 @@ function pluginDisplayLabel(p: PluginJson): string {
   return name;
 }
 
+/** Short human label for a hosting format, used in format-change messages. */
+function formatHostLabel(format: PluginJson["format"]): string {
+  if (format === "clap") return "CLAP";
+  if (format === "vst2") return "VST2";
+  if (format === "vst3") return "VST3";
+  return "unknown";
+}
+
 /**
  * Compare two plugin JSON objects at `pathPrefix`. Returns the scalar
  * Changes; the opaque-state branch (Python's `_plugin_state_opaque_change`)
@@ -476,6 +484,19 @@ function comparePlugin(
           oldValue: oldP.is_vst,
           newValue: newP.is_vst,
           humanLabel: `Plugin hosting${slotHint} changed: ${newP.is_vst ? "VST" : "native"}`,
+        }),
+      );
+    }
+    // Migrating the same product between CLAP and VST3 keeps its state, so the
+    // name alone would read as "No changes". Report the format move explicitly.
+    if (oldP.format !== newP.format) {
+      out.push(
+        makeChange({
+          path: `${pathPrefix}.format`,
+          kind: classify(oldP.format, newP.format),
+          oldValue: oldP.format ?? null,
+          newValue: newP.format ?? null,
+          humanLabel: `Plugin format${slotHint}: ${formatHostLabel(oldP.format)} → ${formatHostLabel(newP.format)}`,
         }),
       );
     }

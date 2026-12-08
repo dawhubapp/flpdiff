@@ -336,6 +336,39 @@ describe("compareChannel", () => {
     expect(c.humanLabel).toBe("Plugin vendor: 'Xfer Records' → 'Xfer Records 2'");
   });
 
+  test("plugin format change fires when name and vendor are unchanged (CLAP → VST3)", () => {
+    const diff = compareChannel(
+      matched(
+        channel({
+          iid: 0,
+          plugin: { _type: "Plugin", name: "Pro-Q 4", vendor: "FabFilter", is_vst: true, format: "clap", state: null },
+        }),
+        channel({
+          iid: 0,
+          plugin: { _type: "Plugin", name: "Pro-Q 4", vendor: "FabFilter", is_vst: true, format: "vst3", state: null },
+        }),
+      ),
+    );
+    const c = diff.changes.find((c) => c.path === "channels[0].plugin.format")!;
+    expect(c.humanLabel).toBe("Plugin format: CLAP → VST3");
+  });
+
+  test("no format change reported when both sides share a format", () => {
+    const diff = compareChannel(
+      matched(
+        channel({
+          iid: 0,
+          plugin: { _type: "Plugin", name: "Pro-Q 4", vendor: "FabFilter", is_vst: true, format: "vst3", state: null },
+        }),
+        channel({
+          iid: 0,
+          plugin: { _type: "Plugin", name: "Pro-Q 4", vendor: "FabFilter", is_vst: true, format: "vst3", state: null },
+        }),
+      ),
+    );
+    expect(diff.changes.find((c) => c.path === "channels[0].plugin.format")).toBeUndefined();
+  });
+
   test("multi-change count in entity label", () => {
     const diff = compareChannel(
       matched(
