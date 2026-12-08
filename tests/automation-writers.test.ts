@@ -28,7 +28,11 @@ const reparse = (p: FLPProject) => {
   return parseFLPFile(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
 };
 
-function* realProjects(): Generator<FLPProject> {
+// FL's bundled demo projects always run (the tests skip without FL); the
+// private, gitignored local corpus adds coverage on machines that have it.
+// The minimum counts below are about half of what FL 2026's demos alone give
+// (755 bindings, 476 point lists), so they hold without the local corpus.
+function* realProjects(): Generator<[FLPProject, boolean]> {
   for (const root of [FL_DATA, LOCAL]) {
     if (!existsSync(root)) continue;
     for (const f of new Glob("**/*.flp").scanSync({ cwd: root, absolute: true })) {
@@ -38,15 +42,15 @@ function* realProjects(): Generator<FLPProject> {
       } catch {
         continue;
       }
-      if ((p.metadata?.version?.major ?? 0) >= 20) yield p;
+      if ((p.metadata?.version?.major ?? 0) >= 20) yield [p, root === FL_DATA];
     }
   }
 }
 
 describe("encoders match FL's bytes", () => {
   test.skipIf(!existsSync(FL_DATA))("0xE3 bindings with FL's default extra bytes re-encode byte-equal", () => {
-    let checked = 0;
-    for (const p of realProjects()) {
+    let fromFl = 0;
+    for (const [p, isFl] of realProjects()) {
       const autos = new Set(p.channels.filter((c) => c.kind === "automation").map((c) => c.iid));
       for (const ev of p.events) {
         if (ev.opcode !== 0xe3 || ev.kind !== "blob" || ev.payload.byteLength !== 20) continue;
@@ -56,24 +60,24 @@ describe("encoders match FL's bytes", () => {
         if (v.getUint32(16, true) !== 469) continue;
         const enc = encodeRemoteController(src, { param: v.getUint16(8, true), destination: v.getUint16(10, true) });
         expect(Buffer.from(enc).toString("hex")).toBe(Buffer.from(ev.payload).toString("hex"));
-        checked++;
+        if (isFl) fromFl++;
       }
     }
-    expect(checked).toBeGreaterThan(1500);
+    expect(fromFl).toBeGreaterThan(350);
   });
 
   test.skipIf(!existsSync(FL_DATA))("0xEA points with FL's standard header and trailer re-encode byte-equal", () => {
-    let checked = 0;
-    for (const p of realProjects()) {
+    let fromFl = 0;
+    for (const [p, isFl] of realProjects()) {
       for (const ev of p.events) {
         if (ev.opcode !== 0xea || ev.kind !== "blob") continue;
         const recs = decodeAutomationRecords(ev.payload);
         if (recs === null) continue;
         expect(Buffer.from(encodeAutomationRecords(recs)).toString("hex")).toBe(Buffer.from(ev.payload).toString("hex"));
-        checked++;
+        if (isFl) fromFl++;
       }
     }
-    expect(checked).toBeGreaterThan(1000);
+    expect(fromFl).toBeGreaterThan(200);
   });
 });
 
