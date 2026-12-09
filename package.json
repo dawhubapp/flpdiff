@@ -79,10 +79,8 @@
   },
   "devDependencies": {
     "@types/bun": "latest",
-    "@dawhub/flp-parser": "workspace:*"
-  },
-  "peerDependencies": {
-    "typescript": "^5"
+    "@dawhub/flp-parser": "workspace:*",
+    "typescript": "^5.9.3"
   },
   "dependencies": {
     "typed-binary": "^4.3.3"

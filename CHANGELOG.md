@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `typescript` is a dev dependency now, not a peer dependency. npm 7+ installs
+  peer dependencies, so `npm install flpdiff` no longer pulls in TypeScript (about
+  20 MB); nothing in flpdiff loads it at runtime.
+
 ## [0.2.0] — 2026-12-04
 
 ### Added
