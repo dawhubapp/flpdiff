@@ -104,8 +104,16 @@ jobs:
           corepack prepare npm@latest --activate
           npm --version
       - run: bun install --frozen-lockfile
+      # Skip a version that is already on npm, so a re-run after a failed
+      # wrapper publish doesn't fail on flpdiff itself.
       - name: Publish
-        run: npm publish --access public --provenance
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          if npm view "flpdiff@$version" version 2>/dev/null | grep -qx "$version"; then
+            echo "flpdiff@$version is already on npm, skipping"
+          else
+            npm publish --access public --provenance
+          fi
       # The wrappers in packages/ (@dawhub/flp-parser, @dawhub/flpdiff)
       # re-export flpdiff and rarely change, so they ride along on flpdiff's
       # tags: each is published only when the version in its package.json
@@ -113,12 +121,17 @@ jobs:
       # next flpdiff tag. npm trusts this workflow for them too.
       - name: Publish the @dawhub wrappers whose version is new
         run: |
+          failed=""
           for dir in packages/*/; do
             name=$(node -p "require('./${dir}package.json').name")
             version=$(node -p "require('./${dir}package.json').version")
             if npm view "$name@$version" version 2>/dev/null | grep -qx "$version"; then
               echo "$name@$version is already on npm, skipping"
-            else
-              (cd "$dir" && npm publish --access public --provenance)
+            elif ! (cd "$dir" && npm publish --access public --provenance); then
+              failed="$failed $name@$version"
             fi
           done
+          if [ -n "$failed" ]; then
+            echo "::error::not published:$failed (check each package's Trusted Publisher on npmjs.com)"
+            exit 1
+          fi
