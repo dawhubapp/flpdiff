@@ -20,9 +20,21 @@
         "flpdiff": "^0.2.0",
       },
     },
+    "packages/flpdiff": {
+      "name": "@dawhub/flpdiff",
+      "version": "0.2.0",
+      "bin": {
+        "flpdiff": "bin.js",
+      },
+      "dependencies": {
+        "flpdiff": "^0.2.0",
+      },
+    },
   },
   "packages": {
     "@dawhub/flp-parser": ["@dawhub/flp-parser@workspace:packages/flp-parser"],
+
+    "@dawhub/flpdiff": ["@dawhub/flpdiff@workspace:packages/flpdiff"],
 
     "@types/bun": ["@types/bun@1.3.14", "", { "dependencies": { "bun-types": "1.3.14" } }, "sha512-h1hFqFVcvAvD9j9K7ZW7vd82aSA+rTdznZa+5bwvCwqSB1jmmfLcbIWhOLx1/+boy/xmjgCs/OMUL8hRJSmnPw=="],
 

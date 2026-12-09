@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `@dawhub/flpdiff`, flpdiff under the `@dawhub` scope (`packages/flpdiff/`): it
+  depends on `flpdiff`, re-exports it and has the same `flpdiff` command, so
+  `npx @dawhub/flpdiff a.flp b.flp` works. The release workflow publishes it, like
+  `@dawhub/flp-parser`, whenever its version is new.
+
 ### Changed
 
 - `typescript` is a dev dependency now, not a peer dependency. npm 7+ installs
