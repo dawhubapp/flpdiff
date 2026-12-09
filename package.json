@@ -1,6 +1,6 @@
 {
   "name": "flpdiff",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "FL Studio (.flp) parser + semantic diff for Node 22+ and Bun — no Python, no FL Studio needed.",
   "keywords": [
     "fl-studio",
@@ -79,10 +79,8 @@
   },
   "devDependencies": {
     "@types/bun": "latest",
-    "@dawhub/flp-parser": "workspace:*"
-  },
-  "peerDependencies": {
-    "typescript": "^5"
+    "@dawhub/flp-parser": "workspace:*",
+    "typescript": "^5.9.3"
   },
   "dependencies": {
     "typed-binary": "^4.3.3"
