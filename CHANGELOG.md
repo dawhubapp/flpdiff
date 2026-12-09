@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.1] — 2026-12-09
+
 ### Added
 
 - `@dawhub/flpdiff`, flpdiff under the `@dawhub` scope (`packages/flpdiff/`): it
@@ -187,7 +189,8 @@ personal corpus spanning FL 9 through 25:
 - **Rendered diff text vs reference**: MD5-identical output on 5 of 6
   real-world diff pairs; the 6th is the same VST-vendor edge case.
 
-[Unreleased]: https://github.com/dawhubapp/flpdiff/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/dawhubapp/flpdiff/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/dawhubapp/flpdiff/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/dawhubapp/flpdiff/compare/v0.1.2...v0.2.0
 [0.1.3]: https://github.com/dawhubapp/flpdiff/compare/v0.1.2...c225d4f
 [0.1.2]: https://github.com/dawhubapp/flpdiff/releases/tag/v0.1.2
