@@ -2,8 +2,8 @@
 
 [flpdiff](https://github.com/dawhubapp/flpdiff) under the `@dawhub` scope:
 a semantic diff for FL Studio `.flp` project files. This package only
-depends on `flpdiff` and re-exports it, so the code and the versions are the
-same; use whichever name you like.
+depends on `flpdiff` (any 0.x version, so you get the latest) and re-exports
+it, so the code is the same; use whichever name you like.
 
 ```
 npx @dawhub/flpdiff a.flp b.flp

@@ -1,6 +1,6 @@
 {
   "name": "@dawhub/flp-parser",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "FL Studio (.flp) parser & serializer for TypeScript — full event model, bit-exact round-trip.",
   "type": "module",
   "license": "MIT",
@@ -15,7 +15,7 @@
   "scripts": {
     "prepublishOnly": "node -e \"const d=require('./package.json').dependencies.flpdiff; if(d.startsWith('file:')){console.error('ERROR: swap flpdiff dep file:../.. -> semver before publish (see CHANGELOG)');process.exit(1)}\""
   },
-  "dependencies": { "flpdiff": "^0.2.0" },
+  "dependencies": { "flpdiff": ">=0.2.0 <1.0.0" },
   "keywords": ["fl-studio", "flp", "parser", "serializer", "binary-parser", "daw", "typescript"],
   "homepage": "https://github.com/dawhubapp/flpdiff/tree/main/packages/flp-parser",
   "repository": { "type": "git", "url": "git+https://github.com/dawhubapp/flpdiff.git", "directory": "packages/flp-parser" },

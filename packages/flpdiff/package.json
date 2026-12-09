@@ -1,6 +1,6 @@
 {
   "name": "@dawhub/flpdiff",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "flpdiff under the @dawhub scope: semantic diff for FL Studio (.flp) project files. Same code as the flpdiff package.",
   "type": "module",
   "license": "MIT",
@@ -13,7 +13,7 @@
   },
   "bin": { "flpdiff": "bin.js" },
   "files": ["index.js", "index.d.ts", "bin.js", "README.md", "LICENSE"],
-  "dependencies": { "flpdiff": "^0.2.0" },
+  "dependencies": { "flpdiff": ">=0.2.0 <1.0.0" },
   "keywords": ["fl-studio", "flp", "diff", "git-diff", "daw", "music-production", "cli"],
   "homepage": "https://github.com/dawhubapp/flpdiff",
   "repository": { "type": "git", "url": "git+https://github.com/dawhubapp/flpdiff.git", "directory": "packages/flpdiff" },

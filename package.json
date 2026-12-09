@@ -1,6 +1,6 @@
 {
   "name": "flpdiff",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "FL Studio (.flp) parser + semantic diff for Node 22+ and Bun — no Python, no FL Studio needed.",
   "keywords": [
     "fl-studio",

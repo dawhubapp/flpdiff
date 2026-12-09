@@ -7,9 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] — 2026-12-09
+
 ### Added
 
-- CLAP plugin support. Wrapper record `58` carries a CLAP plugin id; it is now
+- CLAP plugin support. Thanks to @AkiroMusic ([#3](https://github.com/dawhubapp/flpdiff/pull/3)). Wrapper record `58` carries a CLAP plugin id; it is now
   decoded and exposed as `format: "clap"` on channel/slot plugins and in
   `info --format json`. The hosting format is inferred from which identity
   record the wrapper carries (`58` → CLAP, `51` → VST2, `52` → VST3); the
@@ -26,7 +28,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   treated as absent, and a record `52` without a plugin-path record is not
   treated as VST3 — that combination is the Audio Unit shape. When no identity
   is confirmed, `format` stays undefined rather than guessing.
-  
+
+### Changed
+
+- `@dawhub/flp-parser` (0.1.1) and `@dawhub/flpdiff` (0.3.0) depend on
+  `flpdiff >=0.2.0 <1.0.0` instead of `^0.2.0`, which in 0.x stopped at 0.2.x.
+  They only re-export flpdiff, so they now pick up new 0.x releases without a
+  bump of their own.
+
 ## [0.2.1] — 2026-12-09
 
 ### Added
@@ -209,7 +218,8 @@ personal corpus spanning FL 9 through 25:
 - **Rendered diff text vs reference**: MD5-identical output on 5 of 6
   real-world diff pairs; the 6th is the same VST-vendor edge case.
 
-[Unreleased]: https://github.com/dawhubapp/flpdiff/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/dawhubapp/flpdiff/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/dawhubapp/flpdiff/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/dawhubapp/flpdiff/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/dawhubapp/flpdiff/compare/v0.1.2...v0.2.0
 [0.1.3]: https://github.com/dawhubapp/flpdiff/compare/v0.1.2...c225d4f

@@ -15,19 +15,19 @@
     },
     "packages/flp-parser": {
       "name": "@dawhub/flp-parser",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "dependencies": {
-        "flpdiff": "^0.2.0",
+        "flpdiff": ">=0.2.0 <1.0.0",
       },
     },
     "packages/flpdiff": {
       "name": "@dawhub/flpdiff",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "bin": {
         "flpdiff": "bin.js",
       },
       "dependencies": {
-        "flpdiff": "^0.2.0",
+        "flpdiff": ">=0.2.0 <1.0.0",
       },
     },
   },
