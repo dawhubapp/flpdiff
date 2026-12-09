@@ -19,7 +19,7 @@
       "name": "@dawhub/flp-parser",
       "version": "0.1.0",
       "dependencies": {
-        "flpdiff": "file:../..",
+        "flpdiff": "^0.2.0",
       },
     },
   },
@@ -32,7 +32,7 @@
 
     "bun-types": ["bun-types@1.3.14", "", { "dependencies": { "@types/node": "*" } }, "sha512-4N0ig0fEomHt5R0KCFWjovxow98rIoRwKolrYdCcknNwMekCXRnWEUvgu5soYV8QXtVsrUD8B95MBOZGPvr6KQ=="],
 
-    "flpdiff": ["flpdiff@root:", { "bin": { "flpdiff": "src/cli.ts" } }],
+    "flpdiff": ["flpdiff@0.2.0", "", { "dependencies": { "typed-binary": "^4.3.3" }, "peerDependencies": { "typescript": "^5" }, "bin": { "flpdiff": "dist/bin.js" } }, "sha512-gC/a9lv4h3W+5faUjv3eyuWeUZ/Ja3d446jjHkANSEss5kXkR10Oq03AFFVkckPd9H4GNFnHvhfqNLLZYTKrhw=="],
 
     "typed-binary": ["typed-binary@4.3.3", "", {}, "sha512-W2hLsSzt3k/tg38gDE4Fn/QiwcoqGuUHBc2cb3mXuH7KcYxe/GM57vzW14s2/bawB4R5knGgGq8Xb57vsaJ4Sg=="],
 
