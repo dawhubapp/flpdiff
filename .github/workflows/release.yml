@@ -4,6 +4,10 @@ on:
   push:
     tags:
       - "v*"
+  # Run by hand (Actions → Release → Run workflow, on main) to retry the npm
+  # publish only: binaries and the GitHub release are skipped, and versions
+  # already on npm are skipped too.
+  workflow_dispatch:
 
 permissions:
   contents: write  # needed to create the GitHub Release + upload assets
@@ -14,6 +18,7 @@ jobs:
   # matrix cell per target is enough; no per-OS runner required.
   build-binaries:
     name: Build ${{ matrix.target }}
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -81,6 +86,8 @@ jobs:
   npm-publish:
     name: Publish to npm
     needs: build-binaries
+    # On a manual run build-binaries is skipped; publish anyway.
+    if: ${{ !cancelled() && (needs.build-binaries.result == 'success' || needs.build-binaries.result == 'skipped') }}
     runs-on: ubuntu-latest
     permissions:
       id-token: write
