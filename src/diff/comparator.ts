@@ -373,17 +373,32 @@ function channelLabelWithSample(ch: ChannelJson): string {
 /**
  * Render a plugin identity the way a user would say it out loud.
  *
+ *   - CLAP with vendor: `"'Pro-Q 4' (FabFilter, CLAP)"`.
  *   - VSTs with vendor: `"'Serum' (Xfer Records, VST)"`.
  *   - VSTs without vendor: `"'Serum' (VST)"`.
  *   - Native FL plugins: the name alone (`"Fruity Limiter"`).
+ *
+ * CLAP is called out by name because swapping CLAP ↔ VST3 while keeping the
+ * same product is a real workflow (state stays compatible); labelling both
+ * "VST" made that read as a plugin replacement. VST2/VST3 keep the
+ * historical "VST" label so existing diff output is unchanged.
  */
 function pluginDisplayLabel(p: PluginJson): string {
   const name = p.name || "unknown plugin";
   if (p.is_vst) {
-    if (p.vendor) return `'${name}' (${p.vendor}, VST)`;
-    return `'${name}' (VST)`;
+    const host = p.format === "clap" ? "CLAP" : "VST";
+    if (p.vendor) return `'${name}' (${p.vendor}, ${host})`;
+    return `'${name}' (${host})`;
   }
   return name;
+}
+
+/** Short human label for a hosting format, used in format-change messages. */
+function formatHostLabel(format: PluginJson["format"]): string {
+  if (format === "clap") return "CLAP";
+  if (format === "vst2") return "VST2";
+  if (format === "vst3") return "VST3";
+  return "unknown";
 }
 
 /**
@@ -469,6 +484,19 @@ function comparePlugin(
           oldValue: oldP.is_vst,
           newValue: newP.is_vst,
           humanLabel: `Plugin hosting${slotHint} changed: ${newP.is_vst ? "VST" : "native"}`,
+        }),
+      );
+    }
+    // Migrating the same product between CLAP and VST3 keeps its state, so the
+    // name alone would read as "No changes". Report the format move explicitly.
+    if (oldP.format !== newP.format) {
+      out.push(
+        makeChange({
+          path: `${pathPrefix}.format`,
+          kind: classify(oldP.format, newP.format),
+          oldValue: oldP.format ?? null,
+          newValue: newP.format ?? null,
+          humanLabel: `Plugin format${slotHint}: ${formatHostLabel(oldP.format)} → ${formatHostLabel(newP.format)}`,
         }),
       );
     }

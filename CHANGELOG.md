@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- CLAP plugin support. Wrapper record `58` carries a CLAP plugin id; it is now
+  decoded and exposed as `format: "clap"` on channel/slot plugins and in
+  `info --format json`. The hosting format is inferred from which identity
+  record the wrapper carries (`58` → CLAP, `51` → VST2, `52` → VST3); the
+  `type` header is not a discriminator because FL 26 writes `12` for all
+  three. Records `51` and `52` can coexist on real VST2 plugins, so the
+  precedence is `58` > `51` > `52`.
+- Diff output reports a format change on the same-name branch, so migrating a
+  plugin from CLAP to VST3 is no longer reported as "No changes". Diff labels
+  also name CLAP explicitly.
+
+### Fixed
+
+- All-zero FourCC values (written by Audio Units and other non-VST2 hosts) are
+  treated as absent, and a record `52` without a plugin-path record is not
+  treated as VST3 — that combination is the Audio Unit shape. When no identity
+  is confirmed, `format` stays undefined rather than guessing.
+  
 ## [0.2.1] — 2026-12-09
 
 ### Added

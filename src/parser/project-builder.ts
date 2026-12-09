@@ -549,6 +549,8 @@ export function buildChannels(
       const info = decodeVSTWrapper(ev.payload);
       if (info.name !== undefined) current.plugin.name = info.name;
       if (info.vendor !== undefined) current.plugin.vendor = info.vendor;
+      if (info.format !== undefined) current.plugin.format = info.format;
+      if (info.clapId !== undefined) current.plugin.clapId = info.clapId;
       continue;
     }
     if (ev.opcode === OP_NAME && ev.kind === "blob") {
@@ -892,6 +894,8 @@ export function buildMixerInserts(
         const info = decodeVSTWrapper(ev.payload);
         if (info.name !== undefined) pendingSlot.pluginVstName = info.name;
         if (info.vendor !== undefined) pendingSlot.pluginVendor = info.vendor;
+        if (info.format !== undefined) pendingSlot.pluginFormat = info.format;
+        if (info.clapId !== undefined) pendingSlot.pluginClapId = info.clapId;
       }
       continue;
     }
